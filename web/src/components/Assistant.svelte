@@ -159,7 +159,7 @@
           <li>{t('assistant.can3')}</li>
         </ul>
         <p class="muted">{t('assistant.webWhy')}</p>
-        <a class="btn" href="../#install" target="_top">{t('assistant.download')}</a>
+        <a class="btn" href="https://dobrinov.github.io/tools/investor/#get-investor" target="_top">{t('assistant.download')}</a>
         <p class="muted small">{t('assistant.webModels')}</p>
       </div>
     {:else if mode === 'connect'}

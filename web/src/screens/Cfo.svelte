@@ -56,7 +56,7 @@
   <section class="card intro">
     <p class="lead">{t('cfo.webLead')}</p>
     <p class="muted">{t('cfo.webWhy')}</p>
-    <a class="btn" href="../#install" target="_top">{t('cfo.download')}</a>
+    <a class="btn" href="https://dobrinov.github.io/tools/investor/#get-investor" target="_top">{t('cfo.download')}</a>
   </section>
 {:else if !settings}
   <section class="card intro">

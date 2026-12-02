@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Investor has moved to dobrinov.github.io/tools/investor/</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://dobrinov.github.io/tools/investor/">
+<meta property="og:url" content="https://dobrinov.github.io/tools/investor/">
+<meta property="og:title" content="Investor">
+<meta property="og:image" content="https://dobrinov.github.io/investor/og.png">
+<script>
+  // Investor's landing page moved to https://dobrinov.github.io/tools/investor/ (a Landing tour in the dobrinov.github.io repo).
+  // Old links keep working: a slide's own name goes to that slide, install and download links to the last one.
+  (function () {
+    var ids = ["intro", "one-file", "import", "overview", "rehearse-a-trade", "goals", "projections", "taxes", "your-cfo", "ai-assistant", "get-investor"], h = location.hash.slice(1).toLowerCase(), to = '';
+    if (h === 'example' || h === 'try') { location.replace('/investor/app/#example'); return; } if (h === 'trade') h = 'rehearse-a-trade'; else if (h === 'tax') h = 'taxes'; else if (h === 'mcp' || h === 'ai') h = 'ai-assistant';
+    if (ids.indexOf(h) >= 0) to = '#' + h;
+    else if (/^(install|download|get|get-started|setup|try)$/.test(h)) to = '#get-investor';
+    location.replace('/tools/investor/' + to);
+  })();
+</script>
+<meta http-equiv="refresh" content="1; url=/tools/investor/">
+</head>
+<body>
+<p style="font: 16px/1.5 system-ui, sans-serif; margin: 15vh auto; max-width: 520px; padding: 0 24px">Investor has a new page: <a href="/tools/investor/">dobrinov.github.io/tools/investor/</a>.</p>
+</body>
+</html>

@@ -27,8 +27,9 @@ const csp = (desktop: boolean): Plugin => ({
 export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [svelte(), csp(mode === 'desktop')],
-  // The marketing page at the root, the app itself under app/.
-  build: { rollupOptions: { input: { main: 'index.html', app: 'app/index.html' } } },
+  // The app lives under app/. The root index.html (in public/) only redirects
+  // to the landing page at https://dobrinov.github.io/tools/investor/.
+  build: { rollupOptions: { input: { app: 'app/index.html' } } },
   // Broker configs and tax packs live at the repository root.
   server: { fs: { allow: ['..'] } },
 }))

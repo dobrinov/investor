@@ -32,7 +32,7 @@ test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
   test('nothing is wider than the screen', async ({ page }) => {
-    for (const path of ['/app/#example', '/app/#example/trade', '/app/#example/tax', '/']) {
+    for (const path of ['/app/#example', '/app/#example/trade', '/app/#example/tax']) {
       await page.goto(path)
       await page.waitForLoadState('networkidle')
       const [width, scroll] = await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth])
