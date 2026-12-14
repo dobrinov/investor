@@ -8,6 +8,7 @@
   import { parts } from '../lib/figure'
   import Figure from '../components/Figure.svelte'
   import { t, translates } from '../lib/i18n.svelte'
+  import { app } from '../lib/state.svelte'
 
   let settings = $state(cfo.settings)
   let found = $state<Found[] | null>(null)
@@ -45,6 +46,14 @@
   }
 
   let seen = $state('')
+
+  // Work the CFO offers to do, found by the app itself: prices a week old or
+  // missing, as on the Overview. The model asks for the figures and every
+  // change waits for approval.
+  const today = new Date().toISOString().slice(0, 10)
+  const old = $derived(
+    [...new Set((app.snapshot?.valuations ?? []).filter((v) => v.broker !== 'PHYSICAL' && (!v.quote || (Date.parse(today) - Date.parse(v.quote.date)) / 86_400_000 > 7)).map((v) => v.symbol))].join(', '),
+  )
 </script>
 
 <header>
@@ -86,6 +95,20 @@
 
   {#if cfo.error}<p class="error" role="alert">{cfo.error}</p>{/if}
 
+  <section class="card offers" aria-labelledby="offers-title">
+    <h2 id="offers-title">{t('cfo.offers')}</h2>
+    {#if old}
+      <div class="offer">
+        <p>{t('cfo.offer.prices', { symbols: old })}</p>
+        <button class="btn" onclick={() => ask(t('cfo.offer.pricesAsk', { symbols: old }))} disabled={cfo.conversation?.busy}>{t('cfo.offer.pricesButton')}</button>
+      </div>
+    {/if}
+    <div class="row wrap">
+      <button class="btn ghost" onclick={() => ask(t('cfo.offer.tradeAsk'))} disabled={cfo.conversation?.busy}>{t('cfo.offer.trade')}</button>
+      <button class="btn ghost" onclick={() => ask(t('cfo.offer.moneyAsk'))} disabled={cfo.conversation?.busy}>{t('cfo.offer.money')}</button>
+    </div>
+  </section>
+
   {#if cfo.busy && !cfo.briefing}
     <section class="card"><p class="muted thinking">{t('cfo.reading')}</p></section>
   {/if}
@@ -123,7 +146,10 @@
               </div>
               {#if a.why}<p>{a.why}</p>{/if}
               {#if a.impact}<p class="impact"><strong>{t('cfo.impact')}:</strong> {a.impact}</p>{/if}
-              <div><button class="btn ghost" onclick={() => ask(t('cfo.askAbout', { title: a.title }))}>{t('cfo.ask')}</button></div>
+              <div class="row wrap">
+                {#if a.offer}<button class="btn" onclick={() => ask(a.offer)} disabled={cfo.conversation?.busy}>{t('cfo.doIt')}</button>{/if}
+                <button class="btn ghost" onclick={() => ask(t('cfo.askAbout', { title: a.title }))}>{t('cfo.ask')}</button>
+              </div>
             </li>
           {/each}
         </ol>
@@ -433,6 +459,31 @@
   .row {
     display: flex;
     gap: 8px;
+  }
+  .wrap {
+    flex-wrap: wrap;
+  }
+  .offers {
+    display: grid;
+    gap: 12px;
+  }
+  .offers h2 {
+    margin: 0;
+    font-size: 16px;
+  }
+  .offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid var(--warn-line);
+    background: var(--warn-soft);
+    border-radius: 10px;
+  }
+  .offer p {
+    margin: 0;
   }
   .compose {
     display: flex;

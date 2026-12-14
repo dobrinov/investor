@@ -19,6 +19,12 @@
 
   const IDLE_LOCK_MS = 15 * 60 * 1000
 
+  // When a file opens, the CFO (if set up in the desktop app) checks with the
+  // person that the books are up to date, asking and offering to record.
+  $effect(() => {
+    if (app.book && desktop && cfo.checkIn(t('cfo.checkInAsk'))) app.view = 'cfo'
+  })
+
   const nav: { view: View; label: () => string; icon: string; records?: boolean }[] = [
     { view: 'overview', label: () => t('nav.overview'), icon: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z' },
     { view: 'cfo', label: () => t('nav.cfo'), icon: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16' },

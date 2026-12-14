@@ -103,7 +103,18 @@ pub fn picture(v: &Vault, today: NaiveDate, pack: Option<&JurisdictionPack>) -> 
         json!({ "authority": pack.pack.authority, "realised_taxable_net": summary.taxable_gains + summary.taxable_losses, "exempt": summary.exempt, "estimated_tax": summary.tax_due, "deadlines": pack.deadlines, "verified": pack.pack.verified })
     });
     let goals = plan::evaluate_goals(&v.plan, cash, invested, year, Market::Base, 1.0);
-    let stale = values.iter().filter(|x| x.broker != metal::PHYSICAL && x.quote.as_ref().is_none_or(|q| (today - q.date).num_days() > 30)).count();
+    // Prices a week old or more, as on the Overview: the CFO can offer to update them.
+    let stale: Vec<Value> = values
+        .iter()
+        .filter(|x| x.broker != metal::PHYSICAL)
+        .filter_map(|x| match &x.quote {
+            None => Some(json!({ "symbol": x.symbol, "broker": x.broker, "price": null })),
+            Some(q) if (today - q.date).num_days() > 7 => Some(json!({ "symbol": x.symbol, "broker": x.broker, "price": q.price, "date": q.date, "days_old": (today - q.date).num_days() })),
+            _ => None,
+        })
+        .collect();
+
+    let upkeep = upkeep(v, today, &stale);
 
     let mut signals = Vec::new();
     let mut add = |kind: &'static str, severity: Severity, facts: Value| signals.push(Signal { kind, severity, facts });
@@ -162,8 +173,12 @@ pub fn picture(v: &Vault, today: NaiveDate, pack: Option<&JurisdictionPack>) -> 
     if bought > 0.0 && fees > 0.01 * bought {
         add("high_fees", Severity::Low, json!({ "fees_this_year": round(fees), "bought_12_months": round(bought) }));
     }
-    if stale > 0 {
-        add("stale_prices", Severity::Low, json!({ "holdings": stale, "note": "values use old prices or cost" }));
+    if !stale.is_empty() {
+        add(
+            "stale_prices",
+            Severity::Low,
+            json!({ "holdings": stale, "note": "values use old prices or cost; offer to update them with set_price, using the prices the person reads at their broker (never guess one)" }),
+        );
     }
     signals.sort_by_key(|s| s.severity);
 
@@ -180,7 +195,10 @@ pub fn picture(v: &Vault, today: NaiveDate, pack: Option<&JurisdictionPack>) -> 
             "debts": round(owed),
             "net_worth": round(net_worth),
         },
-        "cash": { "total": round(cash), "monthly_spending": spending, "months_covered": spending.filter(|s| *s > 0.0).map(|s| round(cash / s)), "emergency_fund_target": target.map(round) },
+        "cash": { "total": round(cash), "accounts": crate::reports::cash(&v.ledger).iter().map(|c| {
+            let bank = v.banks.iter().find(|b| b.id == c.broker);
+            json!({ "account": bank.map_or(c.broker.as_str(), |b| b.name.as_str()), "kind": if bank.is_some() { "bank" } else { "broker" }, "currency": c.currency, "amount": c.amount })
+        }).collect::<Vec<_>>(), "monthly_spending": spending, "months_covered": spending.filter(|s| *s > 0.0).map(|s| round(cash / s)), "emergency_fund_target": target.map(round) },
         "debts": debts.iter().map(|d| json!({ "name": d.debt.name, "kind": d.debt.kind, "rate_percent": d.debt.rate.map(|r| round(to_f64(r) * 100.0)), "monthly": d.debt.monthly, "owed": d.value, "months_left": d.months_left })).collect::<Vec<_>>(),
         "allocation": {
             "largest_holdings": holdings.iter().take(8).map(|(symbol, name, value)| json!({ "symbol": symbol, "name": name, "value": round(*value), "share_percent": share(*value, invested) })).collect::<Vec<_>>(),
@@ -193,7 +211,74 @@ pub fn picture(v: &Vault, today: NaiveDate, pack: Option<&JurisdictionPack>) -> 
         "this_year": { "dividends": round(dividends), "interest": round(interest), "fees": round(fees), "tax_withheld_abroad": round(withheld), "tax": tax },
         "goals": v.plan.goals.iter().zip(&goals).map(|(g, s)| json!({ "name": g.name, "kind": g.kind, "target": g.target, "year": g.year, "monthly": g.monthly, "have": round(s.have), "chance_percent": s.chance.map(|c| round(c * 100.0)), "on_track": s.on_track })).collect::<Vec<_>>(),
         "signals": signals,
+        "upkeep": upkeep,
     })
+}
+
+/// What may have changed since the books last heard of it, for the CFO to ask
+/// about when the file is opened: old prices, balances typed long ago, private
+/// holdings valued long ago, brokers with nothing recorded lately, and
+/// currencies without a rate. Each item says what to ask and which tool records the answer.
+fn upkeep(v: &Vault, today: NaiveDate, stale: &[Value]) -> Vec<Value> {
+    const DAYS: i64 = 30;
+    let age = |d: NaiveDate| (today - d).num_days();
+    let mut out = Vec::new();
+    for s in stale {
+        out.push(json!({ "kind": "price", "about": s, "ask": "the price the broker shows now", "record_with": "set_price" }));
+    }
+    for b in crate::bank::balances(v) {
+        if b.updated.is_none_or(|d| age(d) > DAYS) {
+            out.push(json!({ "kind": "bank_balance", "account": b.account.name, "balance": b.balance, "currency": b.account.currency, "updated": b.updated, "ask": "the balance now, or money moved to or from another of their accounts", "record_with": "update_bank_balance, or move_money for a transfer between their accounts" }));
+        }
+    }
+    for d in debt::balances(v).iter().filter(|d| d.owed > Decimal::ZERO) {
+        if d.updated.is_none_or(|u| age(u) > DAYS) {
+            out.push(json!({ "kind": "debt", "debt": d.debt.name, "owed": d.owed, "currency": d.debt.currency, "updated": d.updated, "ask": "what is still owed", "record_with": "update_debt" }));
+        }
+    }
+    for p in private::valuations(v).iter().filter(|p| p.open) {
+        let set = p.holding.estimate.as_ref().map(|e| e.date);
+        if set.is_none_or(|d| age(d) > 180) {
+            out.push(json!({ "kind": "private_value", "holding": p.holding.name, "valued": set, "ask": "what it is worth now, or whether the money came back", "record_with": "set_private_value or record_private_payout" }));
+        }
+    }
+    // Brokers: the last day anything was recorded there.
+    let banks: Vec<&str> = v.banks.iter().map(|b| b.id.as_str()).collect();
+    let mut last = BTreeMap::<String, NaiveDate>::new();
+    for e in &v.ledger.entries {
+        for p in &e.postings {
+            let broker = p
+                .account
+                .strip_prefix("Assets:Cash:")
+                .or_else(|| p.account.strip_prefix("Assets:Securities:"))
+                .and_then(|r| r.split(':').next());
+            if let Some(b) = broker.filter(|b| *b != metal::PHYSICAL && !banks.contains(b)) {
+                let d = last.entry(b.to_owned()).or_insert(e.date);
+                *d = (*d).max(e.date);
+            }
+        }
+    }
+    for (broker, d) in last {
+        if age(d) > DAYS {
+            out.push(json!({ "kind": "broker_activity", "broker": broker, "last_recorded": d, "ask": "anything new there since then: trades, money in or out, dividends, fees, or a statement to import", "record_with": "record_trade, move_money, or the app's Import screen for a statement" }));
+        }
+    }
+    let base = &v.settings.base_currency;
+    let mut currencies: Vec<String> = reports::cash(&v.ledger).iter().map(|c| c.currency.to_string()).collect();
+    currencies.extend(v.banks.iter().map(|b| b.currency.to_string()));
+    currencies.sort();
+    currencies.dedup();
+    for c in currencies.iter().filter(|c| c.as_str() != base.as_str()) {
+        let Ok(currency) = crate::Currency::new(c) else {
+            continue;
+        };
+        match v.prices.latest_fx(&currency) {
+            None => out.push(json!({ "kind": "fx_rate", "currency": c, "ask": "today's rate", "record_with": "set_fx_rate" })),
+            Some(q) if age(q.date) > DAYS => out.push(json!({ "kind": "fx_rate", "currency": c, "rate": q.rate, "date": q.date, "ask": "today's rate", "record_with": "set_fx_rate" })),
+            _ => {}
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -212,5 +297,12 @@ mod tests {
         let net = p["balance_sheet"]["net_worth"].as_f64().unwrap();
         let parts = p["balance_sheet"]["invested"].as_f64().unwrap() + p["balance_sheet"]["cash"].as_f64().unwrap() + p["balance_sheet"]["private_holdings"].as_f64().unwrap() - p["balance_sheet"]["debts"].as_f64().unwrap();
         assert!((net - parts).abs() < 0.02);
+        assert!(p["upkeep"].is_array());
+        // A year later everything typed by hand is worth asking about again.
+        let later = picture(&v, today + chrono::Days::new(365), None);
+        let kinds: Vec<&str> = later["upkeep"].as_array().unwrap().iter().map(|u| u["kind"].as_str().unwrap()).collect();
+        for kind in ["price", "bank_balance", "broker_activity"] {
+            assert!(kinds.contains(&kind), "{kind} in {kinds:?}");
+        }
     }
 }

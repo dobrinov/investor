@@ -22,11 +22,16 @@ const KEYS = [
   'desc.dividend',
   'desc.withholdingOf',
   'desc.withholding',
+  'desc.transferAs',
+  'desc.transfer',
   'desc.convert',
+  'desc.depositTo',
   'desc.deposit',
+  'desc.withdrawalFrom',
   'desc.withdrawal',
   'desc.fee',
   'desc.interest',
+  'note.transferFee',
   'note.dust',
   'note.provisional',
 ] as const satisfies readonly Key[]
@@ -50,7 +55,7 @@ const patterns = KEYS.map((key) => {
       // someone typed: a ticker, a number, or an amount with its currency.
       if (name === 'symbol') return '([A-Z0-9][A-Z0-9.\\-]*)'
       if (['units', 'held', 'left'].includes(name)) return '(-?[\\d.]+)'
-      if (['amount', 'sold', 'bought'].includes(name)) return '(-?[\\d.]+ [A-Z]{3})'
+      if (['amount', 'sold', 'bought', 'fee'].includes(name)) return '(-?[\\d.]+ [A-Z]{3})'
       return '(.+?)'
     })
     .join('')

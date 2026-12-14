@@ -90,7 +90,7 @@ export async function findLocalModels(): Promise<Found[]> {
 
 // --- One conversation, provider by provider --------------------------------
 
-interface Call {
+export interface Call {
   id: string
   name: string
   args: Record<string, unknown>
@@ -176,15 +176,44 @@ async function openaiCompatible(s: ModelSettings, system: string, items: Item[],
 }
 
 // Claude Code with the person's own sign-in, run by the desktop app with no
-// tools: it answers from what it is sent, so it can advise but not record.
-async function claudeCode(_s: ModelSettings, system: string, items: Item[]): Promise<Turn> {
+// tools of its own. It is told about the app's tools and asks for one in a
+// fenced ```tool block; the conversation runs it like any other call, with
+// changes waiting for approval, and sends the result back in the transcript.
+const TOOL_PROTOCOL = `You can use the Investor app's tools. To use one, end your answer with a fenced block: three backticks and the word tool, then JSON like {"name": "set_price", "args": {"symbol": "VWCE", "price": "120.5", "currency": "EUR"}}, then three backticks. One block per call; several blocks are fine. Tools that read run at once; each change waits for the person to approve it. You get the results in the next message: never say a change was made before you see its result. The tools:`
+
+/** The ```tool blocks in a Claude Code answer, and the text without them. */
+export function toolBlocks(text: string): { text: string; calls: Call[] } {
+  const calls: Call[] = []
+  const rest = text.replace(/```tool[^\S\n]*\n([\s\S]*?)```/g, (block, body: string) => {
+    try {
+      const data = JSON.parse(body) as { name?: unknown; args?: unknown; arguments?: unknown; input?: unknown }
+      if (typeof data.name !== 'string') return block
+      const args = (data.args ?? data.arguments ?? data.input ?? {}) as Record<string, unknown>
+      calls.push({ id: `cc-${Date.now()}-${calls.length}`, name: data.name, args: typeof args === 'object' && args ? args : {} })
+      return ''
+    } catch {
+      return block
+    }
+  })
+  return { text: rest.trim(), calls }
+}
+
+async function claudeCode(_s: ModelSettings, system: string, items: Item[], tools: AssistantTool[]): Promise<Turn> {
   const transcript = items
-    .map((i) => (i.role === 'user' ? `Person: ${i.text}` : i.role === 'assistant' ? `You: ${i.text}` : ''))
-    .filter(Boolean)
+    .map((i) =>
+      i.role === 'user'
+        ? `Person: ${i.text}`
+        : i.role === 'assistant'
+          ? `You: ${typeof i.raw === 'string' ? i.raw : i.text}`
+          : `Result of ${i.name}${i.error ? ' (failed)' : ''}: ${i.content}`,
+    )
     .join('\n\n')
-  const prompt = items.length === 1 && items[0].role === 'user' ? items[0].text : `The conversation so far:\n\n${transcript}\n\nAnswer the person's last message.`
-  const text = (await invoke!('claude_code_ask', { system, prompt })) as string
-  return { text, calls: [], raw: { role: 'assistant', content: text } }
+  const prompt = items.length === 1 && items[0].role === 'user' ? items[0].text : `The conversation so far:\n\n${transcript}\n\nContinue: answer the person's last message, or carry on from the tool results.`
+  const listed = tools.map((t) => ({ name: t.name, description: t.description, args: (t.input_schema as { properties?: unknown }).properties ?? {} }))
+  const full = tools.length ? `${system}\n\n${TOOL_PROTOCOL}\n${JSON.stringify(listed)}` : system
+  const answer = (await invoke!('claude_code_ask', { system: full, prompt })) as string
+  const { text, calls } = toolBlocks(answer)
+  return { text, calls, raw: answer }
 }
 
 function provider(kind: ModelKind) {

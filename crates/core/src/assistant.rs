@@ -37,11 +37,15 @@ prices, a plan with goals, and 'what if' moves. Read tools look at it and run si
 only after the person has agreed to that exact change, then say what changed. Never invent numbers: get them from the tools. \
 Amounts are in the file's base currency unless a tool says otherwise. Projections are in today's money (after inflation and \
 fund costs) and come from simulated markets: give ranges, not promises. Tax figures come from draft rule packs that may be \
-unverified: say so. Before suggesting a purchase or sale, run preview_trade and project to show its effects. You are not a \
+unverified: say so. Before suggesting a purchase or sale, run preview_trade and project to show its effects. When the preview shows a `deposit`, \
+offer to record the money arriving at the broker with move_money (from one of their bank accounts, or as new money) before \
+record_trade. Record every movement of money between accounts with move_money, never by changing balances, so the books \
+stay reconciled. Never guess a price: ask for the price the person sees at their broker before set_price. You are not a \
 licensed adviser: explain trade-offs instead of giving orders, and answer in the person's language.";
 
-const WRITES: [&str; 17] = [
+const WRITES: [&str; 18] = [
     "record_trade",
+    "move_money",
     "add_bank_account",
     "update_bank_balance",
     "add_debt",
@@ -126,6 +130,7 @@ pub fn tools(writes: bool) -> Value {
     if writes {
         list.extend([
             json!({ "name": "record_trade", "description": "Records a purchase or sale in the books, exactly like the app's Plan a trade screen. Same fields as preview_trade; preview it first and record only what the person agreed to.", "input_schema": schema(trade_properties(), &["side", "broker", "symbol"]) }),
+            json!({ "name": "move_money", "description": "Moves cash between the person's accounts, or brings it in from outside the books, or takes it out. Use it to put money at a broker before a purchase (preview_trade says how much is needed as `deposit`), e.g. from one of their bank accounts. Leave `from` out for new money from outside the books; give `to` as \"outside\" for money taken out. Also records a currency exchange (`received` and `received_currency`), within one account or on the way to another; what it cost against the known rate is booked as an FX cost. A broker the books do not know yet is opened by its first move: first check the names in portfolio (Interactive Brokers is usually IBKR there). Each move is one balanced journal entry, with any fee as an expense.", "input_schema": schema(json!({ "from": { "type": "string", "description": "A broker (e.g. IBKR) or bank account name; omit for new money from outside the books" }, "to": { "type": "string", "description": "A broker or bank account name, or \"outside\" to take money out" }, "amount": { "type": "string", "description": "In `currency`, positive" }, "currency": { "type": "string" }, "received": { "type": "string", "description": "For a currency exchange on the way: how much arrived" }, "received_currency": { "type": "string", "description": "The currency that arrived, e.g. EUR for GBP changed into EUR. `from` and `to` may then be the same account" }, "fee": { "type": "string", "description": "A transfer fee, if any" }, "fee_currency": { "type": "string", "description": "Default `currency`" }, "fee_from": { "type": "string", "description": "The account the fee came out of; default `from`" }, "date": date, "fx_rate": fx }), &["to", "amount", "currency"]) }),
             json!({ "name": "add_bank_account", "description": "Adds a bank account kept by hand with its balance; the money counts as cash.", "input_schema": schema(json!({ "name": { "type": "string" }, "currency": { "type": "string" }, "balance": { "type": "string" }, "date": date, "fx_rate": fx }), &["name", "currency", "balance"]) }),
             json!({ "name": "update_bank_balance", "description": "Sets a bank account's whole balance on a date; the books record the difference as money added or taken out.", "input_schema": schema(json!({ "account": { "type": "string", "description": "The account's name or id (see portfolio)" }, "balance": { "type": "string" }, "date": date, "fx_rate": fx }), &["account", "balance"]) }),
             json!({ "name": "add_debt", "description": "Adds a debt kept by hand, such as a mortgage, car loan or credit card, with what is owed now. It comes off net worth.", "input_schema": schema(json!({ "name": { "type": "string" }, "kind": { "type": "string", "enum": ["mortgage", "car", "personal", "student", "credit_card", "family", "other"] }, "currency": { "type": "string" }, "owed": { "type": "string", "description": "What is still owed, positive" }, "rate": { "type": "string", "description": "Yearly interest rate as a fraction, e.g. 0.069" }, "monthly": { "type": "string", "description": "Regular monthly payment" }, "date": date, "fx_rate": fx }), &["name", "kind", "currency", "owed"]) }),
@@ -170,6 +175,7 @@ pub fn call(v: &mut Vault, name: &str, args: &Value, env: &Env) -> Result<Value>
         }
         "journal" => Ok(journal(v, args)),
         "record_trade" => record_trade(v, args, env),
+        "move_money" => move_money(v, args, env),
         "add_bank_account" => add_bank_account(v, args, env),
         "update_bank_balance" => update_bank_balance(v, args, env),
         "add_debt" => add_debt(v, args, env),
@@ -384,6 +390,174 @@ fn record_trade(v: &mut Vault, args: &Value, env: &Env) -> Result<Value> {
     let input = trade_input(v, args, env, format!("assistant-{}", env.stamp))?;
     let entry = trade::record(&mut v.ledger, &mut v.prices, &input)?;
     Ok(json!({ "recorded": entry.description, "entry": entry }))
+}
+
+const TRANSFER_FEES: &str = "Expenses:Fees:Transfer";
+const FX_COSTS: &str = "Expenses:Fees:FX";
+
+/// The account segment for a broker or bank account the person named.
+fn cash_owner(v: &Vault, name: &str) -> Result<String> {
+    if let Ok(id) = bank_id(v, name) {
+        return Ok(id);
+    }
+    let segment = |account: &str| {
+        account
+            .strip_prefix("Assets:Cash:")
+            .or_else(|| account.strip_prefix("Assets:Securities:"))
+            .and_then(|rest| rest.split(':').next())
+            .map(str::to_owned)
+    };
+    v.ledger
+        .entries
+        .iter()
+        .flat_map(|e| &e.postings)
+        .filter_map(|p| segment(&p.account))
+        .find(|b| b.eq_ignore_ascii_case(name) && b != metal::PHYSICAL)
+        .ok_or_else(|| bad(format!("no broker or bank account called {name} (see portfolio)")))
+}
+
+/// Like `cash_owner`, but a name the books do not know yet becomes a new broker account.
+fn cash_owner_or_new(v: &Vault, name: &str) -> Result<String> {
+    cash_owner(v, name).or_else(|_| {
+        let id = crate::ledger::slug(name);
+        if id.is_empty() || id == metal::PHYSICAL { Err(bad(format!("{name} cannot be an account name"))) } else { Ok(id) }
+    })
+}
+
+/// Base currency for one unit of `currency`: the given rate, else the latest known.
+fn rate_for(v: &Vault, currency: &Currency, given: Option<Decimal>) -> Result<Decimal> {
+    let base = &v.ledger.base_currency;
+    if currency == base {
+        return Ok(Decimal::ONE);
+    }
+    let rate = given
+        .or_else(|| v.prices.latest_fx(currency).map(|q| q.rate))
+        .ok_or_else(|| Error::user("fx.missing").arg("base", base).arg("currency", currency))?;
+    if rate <= Decimal::ZERO {
+        return Err(Error::user("fx.notPositive"));
+    }
+    Ok(rate)
+}
+
+fn move_money(v: &mut Vault, args: &Value, env: &Env) -> Result<Value> {
+    use crate::ledger::{JournalEntry, Posting, Source, cash_account};
+    let outside = |s: Option<&str>| s.is_none_or(|s| s.eq_ignore_ascii_case("outside"));
+    let (from, to) = (text(args, "from"), text(args, "to"));
+    if outside(from) && outside(to) {
+        return Err(bad("give `from` or `to`: a broker or bank account"));
+    }
+    let sent = Money::new(amount(args, "amount")?, currency(args, "currency")?);
+    if sent.amount <= Decimal::ZERO {
+        return Err(bad("amount must be positive"));
+    }
+    // A currency exchange on the way: what arrived, in its own currency.
+    let received = match (decimal(args, "received")?, text(args, "received_currency")) {
+        (Some(amount), Some(_)) => Money::new(amount, currency(args, "received_currency")?),
+        (Some(amount), None) => Money::new(amount, sent.currency.clone()),
+        (None, Some(_)) => {
+            return Err(bad("with received_currency, give `received`: how much arrived"));
+        }
+        (None, None) => sent.clone(),
+    };
+    if received.amount <= Decimal::ZERO {
+        return Err(bad("received must be positive"));
+    }
+    let fingerprint = format!("{}:move:{}", trade::MANUAL, env.stamp);
+    if v.ledger.contains_fingerprint(&fingerprint) {
+        return Err(bad("this move is already recorded"));
+    }
+    let base = v.ledger.base_currency.clone();
+    let from = if outside(from) { None } else { Some(cash_owner(v, from.unwrap())?) };
+    let to = if outside(to) { None } else { Some(cash_owner_or_new(v, to.unwrap())?) };
+    if from.is_some() && from == to && sent.currency == received.currency {
+        return Err(bad("`from` and `to` are the same account"));
+    }
+    // A bank account holds one currency, and a move must not take it below zero.
+    for (owner, money) in [(&from, &sent), (&to, &received)] {
+        if let Some(bank) = owner.as_ref().and_then(|id| v.banks.iter().find(|b| &b.id == id))
+            && bank.currency != money.currency
+        {
+            return Err(bad(format!("{} holds {}, not {}", bank.name, bank.currency, money.currency)));
+        }
+    }
+    let held = |v: &Vault, id: &str, c: &Currency| {
+        v.ledger.balances().get(&cash_account(id, c)).and_then(|b| b.amounts.get(c).copied()).unwrap_or_default()
+    };
+    if let Some(id) = from.as_ref().filter(|id| v.banks.iter().any(|b| &b.id == *id)) {
+        let has = held(v, id, &sent.currency);
+        if has < sent.amount {
+            return Err(bad(format!("{id} holds only {has} {}", sent.currency)));
+        }
+    }
+    let fx = decimal(args, "fx_rate")?;
+    let value_out = (sent.amount * rate_for(v, &sent.currency, fx.filter(|_| sent.currency != base))?).round_dp(2);
+    let value_in = if received.currency == sent.currency {
+        (received.amount * rate_for(v, &received.currency, fx.filter(|_| received.currency != base))?).round_dp(2)
+    } else if received.currency == base {
+        received.amount
+    } else if sent.currency == base {
+        // The exchange itself sets the rate.
+        value_out
+    } else {
+        (received.amount * rate_for(v, &received.currency, None)?).round_dp(2)
+    };
+    let mut postings = Vec::new();
+    match &to {
+        Some(id) => postings.push(Posting::new(cash_account(id, &received.currency), received.clone(), value_in)),
+        None => postings.push(Posting::new(crate::ledger::CONTRIBUTIONS, Money::new(value_out, base.clone()), value_out)),
+    }
+    match &from {
+        Some(id) => {
+            postings.push(Posting::new(cash_account(id, &sent.currency), Money::new(-sent.amount, sent.currency.clone()), -value_out))
+        }
+        None => postings.push(Posting::new(crate::ledger::CONTRIBUTIONS, Money::new(-value_in, base.clone()), -value_in)),
+    }
+    // What the exchange cost (or, when negative, earned) in the base currency.
+    let cost = if from.is_some() && to.is_some() { value_out - value_in } else { Decimal::ZERO };
+    if !cost.is_zero() {
+        postings.push(Posting::new(FX_COSTS, Money::new(cost, base.clone()), cost));
+    }
+    // Descriptions in the app's own patterns, so they show in the chosen language.
+    let name = |id: &String| v.banks.iter().find(|b| &b.id == id).map_or_else(|| id.clone(), |b| b.name.clone());
+    let description = match (&from, &to) {
+        (None, Some(t)) => format!("Deposit {received} to {}", name(t)),
+        (Some(f), None) => format!("Withdrawal {sent} from {}", name(f)),
+        (Some(f), Some(t)) if f == t => format!("Convert {sent} to {received}"),
+        (Some(f), Some(t)) if received == sent => {
+            format!("Transfer {sent} from {} to {}", name(f), name(t))
+        }
+        (Some(f), Some(t)) => format!("Transfer {sent} from {} to {} as {received}", name(f), name(t)),
+        (None, None) => unreachable!("checked above"),
+    };
+    let mut notes = Vec::new();
+    if let Some(fee) = decimal(args, "fee")?.filter(|f| !f.is_zero()) {
+        if fee < Decimal::ZERO {
+            return Err(bad("fee must be positive"));
+        }
+        let fee =
+            Money::new(fee, if text(args, "fee_currency").is_some() { currency(args, "fee_currency")? } else { sent.currency.clone() });
+        let payer = match text(args, "fee_from") {
+            Some(name) => cash_owner(v, name)?,
+            None => from.clone().ok_or_else(|| bad("say which account paid the fee in `fee_from`"))?,
+        };
+        let value = (fee.amount * if fee.currency == sent.currency { value_out / sent.amount } else { rate_for(v, &fee.currency, None)? })
+            .round_dp(2);
+        postings.push(Posting::new(TRANSFER_FEES, fee.clone(), value));
+        postings.push(Posting::new(cash_account(&payer, &fee.currency), Money::new(-fee.amount, fee.currency.clone()), -value));
+        notes.push(format!("Transfer fee {fee} from {}", name(&payer)));
+    }
+    let entry = JournalEntry {
+        id: String::new(),
+        date: date(args, env)?,
+        description,
+        postings,
+        venue: None,
+        source: Some(Source { broker: trade::MANUAL.into(), file: trade::MANUAL.into(), line: 0, fingerprint }),
+        notes,
+        provisional: None,
+    };
+    let entry = v.ledger.post(entry)?.clone();
+    Ok(json!({ "recorded": entry.description, "entry": entry, "cash": reports::cash(&v.ledger), "bank_accounts": bank::balances(v) }))
 }
 
 fn realized_gains(v: &Vault, args: &Value, env: &Env) -> Result<Value> {
@@ -662,7 +836,7 @@ mod tests {
     fn every_tool_is_listed_and_reads_are_separate() {
         let all = tools(true);
         let names: Vec<&str> = all.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 26);
+        assert_eq!(names.len(), 27);
         assert!(WRITES.iter().all(|w| names.contains(w)));
         assert_eq!(tools(false).as_array().unwrap().len(), 9);
     }
@@ -685,6 +859,59 @@ mod tests {
         let out = call(&mut v, "record_trade", &args, &env("t1")).unwrap();
         assert!(out["recorded"].as_str().unwrap().contains("VWCE"));
         assert!(call(&mut v, "record_trade", &args, &env("t1")).is_err(), "the same call records once");
+
+        let cash = |v: &Vault, account: &str| {
+            v.ledger.balances().get(account).map(|b| b.amounts.values().copied().sum::<Decimal>()).unwrap_or_default()
+        };
+        let ibkr = cash(&v, "Assets:Cash:IBKR:EUR");
+        call(&mut v, "move_money", &json!({ "to": "ibkr", "amount": "500", "currency": "EUR" }), &env("mv1")).unwrap();
+        assert_eq!(cash(&v, "Assets:Cash:IBKR:EUR"), ibkr + Decimal::from(500), "new money arrives at the broker");
+        assert!(
+            call(&mut v, "move_money", &json!({ "to": "IBKR", "amount": "500", "currency": "EUR" }), &env("mv1")).is_err(),
+            "the same call moves once"
+        );
+        let bank = format!("Assets:Cash:{}:EUR", v.banks[0].id);
+        let saved = cash(&v, &bank);
+        call(&mut v, "move_money", &json!({ "from": "savings account", "to": "IBKR", "amount": "200", "currency": "EUR" }), &env("mv2"))
+            .unwrap();
+        assert_eq!(cash(&v, &bank), saved - Decimal::from(200), "the bank account pays for it");
+        assert!(
+            call(
+                &mut v,
+                "move_money",
+                &json!({ "from": "savings account", "to": "IBKR", "amount": "99999999", "currency": "EUR" }),
+                &env("mv3")
+            )
+            .is_err(),
+            "not more than it holds"
+        );
+        assert!(
+            call(&mut v, "move_money", &json!({ "from": "Nowhere", "to": "IBKR", "amount": "1", "currency": "EUR" }), &env("mv4")).is_err()
+        );
+        let out = call(
+            &mut v,
+            "move_money",
+            &json!({ "from": "savings account", "to": "Trading 212", "amount": "100", "currency": "EUR", "fee": "2" }),
+            &env("mv5"),
+        )
+        .unwrap();
+        assert_eq!(cash(&v, "Assets:Cash:TRADING-212:EUR"), Decimal::from(100), "a new broker opens with its first move");
+        assert_eq!(cash(&v, &bank), saved - Decimal::from(302), "the fee comes out of the same account");
+        assert_eq!(out["entry"]["postings"].as_array().unwrap().len(), 4);
+
+        // Changing money at a broker: what arrived goes in, the cost against the known rate is booked.
+        let usd = cash(&v, "Assets:Cash:IBKR:USD");
+        let eur = cash(&v, "Assets:Cash:IBKR:EUR");
+        let out = call(
+            &mut v,
+            "move_money",
+            &json!({ "from": "IBKR", "to": "IBKR", "amount": "100", "currency": "USD", "received": "88", "received_currency": "EUR" }),
+            &env("mv7"),
+        )
+        .unwrap();
+        assert_eq!(cash(&v, "Assets:Cash:IBKR:USD"), usd - Decimal::from(100));
+        assert_eq!(cash(&v, "Assets:Cash:IBKR:EUR"), eur + Decimal::from(88));
+        assert_eq!(out["entry"]["postings"].as_array().unwrap().len(), 3, "in, out and the cost");
 
         call(&mut v, "update_bank_balance", &json!({ "account": "savings account", "balance": "15000" }), &env("b1")).unwrap();
         assert_eq!(bank::balances(&v)[0].balance, Decimal::from(15000));

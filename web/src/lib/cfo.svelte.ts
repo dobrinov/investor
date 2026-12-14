@@ -12,6 +12,8 @@ export interface Action {
   why: string
   impact: string
   priority: 'now' | 'soon' | 'later'
+  /** A request the person can hand back for the CFO to do it, e.g. update prices. */
+  offer?: string
 }
 
 export interface Briefing {
@@ -40,6 +42,8 @@ The Investor app gives you their whole financial picture. Every figure in it is 
 Weigh things in this order: safety first (an emergency fund, expensive debt), then costs and taxes, then diversification and growth, then long-term goals.
 \`signals\` are facts the app found worth acting on, most serious first; use them, but judge for yourself what matters most.
 Be specific with their own figures, explain trade-offs, and say when something is a judgement call.
+\`upkeep\` lists what may be out of date in their books. When you go through it, ask about one or two things at a time, simplest first, and record each answer once they approve.
+You can also do the bookkeeping for them: offer it whenever it helps, and do it once they agree. Update old prices (\`stale_prices\`) with the prices they read at their broker; plan a trade with them (preview it first); record money moving between their accounts, a currency exchange or a transfer fee; record a trade once they have placed it. Every change waits for their approval in the app.
 You are not a licensed adviser: do not name specific securities to buy; talk in principles (for example a low-cost, broadly diversified fund) and what to check.`
 
 /** The CFO's role and the picture, for the system prompt of a conversation. */
@@ -50,7 +54,7 @@ export function persona(): string {
 const FORMAT = `Write a short briefing. Reply with JSON only, no other text, in this shape:
 {"headline": "one sentence on where they stand",
  "summary": "two or three sentences",
- "actions": [{"title": "what to do, as an instruction", "why": "the reason, with their figures", "impact": "what it is worth or changes", "priority": "now" | "soon" | "later"}],
+ "actions": [{"title": "what to do, as an instruction", "why": "the reason, with their figures", "impact": "what it is worth or changes", "priority": "now" | "soon" | "later", "offer": "only when you can do it for them in the app (update prices, plan or record a trade, move money): their request to you in their own words, e.g. 'Update the prices of VUAA and VWCE'"}],
  "watch": ["a risk to keep an eye on"],
  "questions": ["a question worth asking themselves"],
  "charts": [a chart, as described below]}
@@ -72,7 +76,7 @@ export function parse(text: string): Briefing {
       summary: String(data.summary ?? ''),
       actions: data.actions
         .filter((a) => a && typeof a.title === 'string')
-        .map((a) => ({ title: a.title, why: String(a.why ?? ''), impact: String(a.impact ?? ''), priority: priorities.includes(a.priority) ? a.priority : 'soon' })),
+        .map((a) => ({ title: a.title, why: String(a.why ?? ''), impact: String(a.impact ?? ''), priority: priorities.includes(a.priority) ? a.priority : 'soon', ...(typeof a.offer === 'string' && a.offer.trim() ? { offer: a.offer.trim() } : {}) })),
       watch: (data.watch ?? []).map(String),
       questions: (data.questions ?? []).map(String),
       charts: (Array.isArray(data.charts) ? data.charts : []).map(figure).filter((f): f is Figure => f !== null).slice(0, 3),
@@ -116,6 +120,28 @@ class Cfo {
     if (!settings) return
     this.conversation ??= new Conversation(settings, persona)
     await this.conversation.send(text)
+  }
+
+  /** What may be out of date in the books, as the core lists it. */
+  upkeep(): unknown[] {
+    try {
+      return (JSON.parse(picture()) as { upkeep?: unknown[] }).upkeep ?? []
+    } catch {
+      return []
+    }
+  }
+
+  private checked = new WeakSet<object>()
+
+  /** Once per opened file: when something may be out of date, the CFO goes
+   * through it with the person, a question at a time. Returns whether it started. */
+  checkIn(request: string): boolean {
+    const book = app.book
+    if (!book || app.example || !this.settings || this.checked.has(book)) return false
+    this.checked.add(book)
+    if (!this.upkeep().length || this.conversation?.bubbles.length) return false
+    void this.ask(request)
+    return true
   }
 
   /** Forgets the briefing and conversation, e.g. when the file is locked. */

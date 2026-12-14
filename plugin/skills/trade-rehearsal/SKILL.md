@@ -34,6 +34,11 @@ Use `preview_trade` from the `investor` tools; it records nothing. Only
 - Lead with the one or two facts that should decide it.
 - Then the figures, side by side when comparing alternatives.
 - Never tell the person to place the trade; they place it at their broker.
+- When the preview needs a deposit, offer to record the money arriving at
+  the broker with `move_money` first: from one of their bank accounts
+  (with any transfer fee and the account that paid it), or as new money.
+  A currency exchange is a `move_money` with `received` and
+  `received_currency`.
 - Once they say they placed it, offer to record it: call `record_trade` with
   exactly the fields of the preview they agreed to (and the price and fees
   they actually got). Then say what was recorded. If the server is

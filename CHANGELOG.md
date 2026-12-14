@@ -3,6 +3,14 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.9.0 — 2026-12-14
+
+- Your CFO does the bookkeeping with you. It offers to update old prices, plan a trade, or record money you moved, and every change waits for your approval. With Claude Code it can now record changes too, not only advise.
+- Money moving between your accounts is recorded properly: a transfer from a bank account to a broker, new money in or out, a currency exchange, and a transfer fee paid from any account. Each move is one balanced journal entry, so the books reconcile.
+- When you open your file, your CFO checks what may be out of date (old prices, bank balances, debts, brokers with nothing recorded lately, exchange rates) and goes through it with you a question at a time.
+- Your CFO now sees the balance of each account, not only the total.
+- In the general ledger, click any account to see its history with a running balance; click a part of its name to see everything under it, e.g. all of IBKR's cash.
+
 ## 0.8.0 — 2026-10-27
 
 - Your CFO draws charts: where your money is, debts against savings, the plan against what you did, or anything you ask about. Every chart can also be shown as a table.

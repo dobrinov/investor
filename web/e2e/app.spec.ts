@@ -294,3 +294,48 @@ test('Settings shows the version and checks for updates on demand', async ({ pag
   await expect(page.getByRole('status').filter({ hasText: 'Investor 0.7.0 is available.' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Restart to update' }).first()).toBeVisible()
 })
+
+test('your CFO offers to do the bookkeeping, and Claude Code records a transfer you approve', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>
+    const asked: { system: string; prompt: string }[] = []
+    w.__asked = asked
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args: { system: string; prompt: string }) => {
+        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
+        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
+        if (cmd === 'model_request') return { status: 404, body: '' }
+        if (cmd === 'claude_code_ask') {
+          asked.push(args)
+          if (args.prompt.includes('Result of move_money')) return 'Recorded: 500 EUR moved to IBKR.'
+          return 'I will record it.\n\n```tool\n{"name": "move_money", "args": {"from": "Savings account", "to": "IBKR", "amount": "500", "currency": "EUR", "fee": "2"}}\n```'
+        }
+        return null
+      },
+    }
+  })
+  await page.goto('/app/#example')
+  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
+  await page.getByRole('button', { name: 'Find models on this computer' }).click()
+  await page.getByRole('button', { name: /Use Claude Code/ }).click()
+  await expect(page.getByRole('heading', { name: 'I can do this for you' })).toBeVisible()
+  await page.getByRole('button', { name: 'Record a transfer' }).click()
+  await expect(page.getByText('I will record it.')).toBeVisible()
+  await expect(page.getByText('```tool')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Approve' }).click()
+  await expect(page.getByText('Recorded: 500 EUR moved to IBKR.')).toBeVisible()
+  const asked = await page.evaluate(() => (window as unknown as { __asked: { system: string; prompt: string }[] }).__asked)
+  expect(asked[0].system).toContain('"move_money"')
+
+  await page.locator('aside nav').getByRole('button', { name: 'Ledger' }).click()
+  await page.getByPlaceholder(/filter|search/i).fill('Transfer')
+  await expect(page.getByText('Transfer 500 EUR from Savings account to IBKR')).toBeVisible()
+  await expect(page.getByText('Transfer fee 2 EUR from Savings account')).toBeVisible()
+  await page.getByRole('button', { name: 'Assets:Cash:IBKR:EUR' }).first().click()
+  await expect(page.getByRole('heading', { name: 'Assets:Cash:IBKR:EUR' })).toBeVisible()
+  await expect(page.getByText(/postings/)).toBeVisible()
+  await page.getByRole('button', { name: 'IBKR' }).click()
+  await expect(page.getByRole('heading', { name: 'Assets:Cash:IBKR' })).toBeVisible()
+  await page.getByRole('button', { name: /All entries/ }).click()
+  await expect(page.getByRole('tab', { name: 'Journal' })).toBeVisible()
+})

@@ -10,6 +10,8 @@
   import { date, money, rate as formatRate, units } from '../lib/format'
   import { t } from '../lib/i18n.svelte'
   import { app } from '../lib/state.svelte'
+  import { available } from '../lib/assistant.svelte'
+  import { cfo } from '../lib/cfo.svelte'
 
   const STALE_DAYS = 7
   // A loan dearer than this costs more than investing is likely to earn.
@@ -91,6 +93,16 @@
       .map((d) => ({ id: `debt-rate:${d.id}`, text: t('overview.attn.debtRate', { name: d.name, rate: `${+(Number(d.rate) * 100).toFixed(2)}%` }), action: t('overview.attn.showDebt'), run: () => showDebt() })),
     ...fxNeeded.filter((c) => !fxRates.has(c)).map((c) => ({ id: `fx:${c}`, text: t('overview.attn.noRate', { currency: c }), action: t('overview.attn.addRate'), run: () => fixRate(c) })),
   ])
+
+  // With a CFO set up, it can update every old price in one conversation.
+  const oldPrices = $derived([...new Set(attention.filter((a) => a.id.startsWith('p:')).map((a) => a.id.split(':').slice(2).join(':')))])
+  const cfoReady = available && !!cfo.settings
+
+  function askCfo(): void {
+    app.view = 'cfo'
+    window.scrollTo(0, 0)
+    void cfo.ask(t('cfo.offer.pricesAsk', { symbols: oldPrices.join(', ') }))
+  }
 
   function fixPrice(v: Valuation): void {
     tab = v.crypto ? 'crypto' : 'securities'
@@ -212,7 +224,10 @@
 
   {#if attention.length}
     <section class="attention" aria-labelledby="attention-title">
-      <h2 id="attention-title">{t('overview.attention')} <span class="count num">{attention.length}</span></h2>
+      <div class="attention-head">
+        <h2 id="attention-title">{t('overview.attention')} <span class="count num">{attention.length}</span></h2>
+        {#if cfoReady && oldPrices.length}<button class="btn small-btn" onclick={askCfo}>{t('overview.attn.cfoPrices')}</button>{/if}
+      </div>
       <ul>
         {#each attention as item (item.id)}
           <li><span>{item.text}</span><button class="btn ghost warn-btn" onclick={item.run}>{item.action}</button></li>
@@ -527,6 +542,17 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  .attention-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-right: 20px;
+  }
+  .attention-head .btn {
+    margin-top: 6px;
   }
   .count {
     padding: 0 8px;
