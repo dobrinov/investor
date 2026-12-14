@@ -263,6 +263,7 @@ pub fn picture(v: &Vault, today: NaiveDate, pack: Option<&JurisdictionPack>) -> 
             "invested": round(invested),
             "of_which_coins_and_bars": round(metals),
             "cash": round(cash),
+            "cash_currency_effect": round(cash - to_f64(prices::cash_value(&v.ledger, &v.prices).1)),
             "private_holdings": round(private_total),
             "debts": round(owed),
             "net_worth": round(net_worth),

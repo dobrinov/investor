@@ -27,6 +27,8 @@ pub struct CashBalance {
     pub broker: String,
     pub currency: Currency,
     pub amount: Decimal,
+    /// What it was worth in the base currency when it was booked.
+    pub booked: Decimal,
 }
 
 /// Open positions with their FIFO cost.
@@ -46,10 +48,24 @@ pub fn cash(ledger: &Ledger) -> Vec<CashBalance> {
     for (account, balance) in ledger.balances() {
         let Some(rest) = account.strip_prefix("Assets:Cash:") else { continue };
         let broker = rest.rsplit_once(':').map_or(rest, |(b, _)| b).to_owned();
-        for (currency, amount) in balance.amounts {
-            if !amount.is_zero() {
-                out.push(CashBalance { broker: broker.clone(), currency, amount });
-            }
+        let held: Vec<_> = balance.amounts.into_iter().filter(|(_, a)| !a.is_zero()).collect();
+        // An account holds one currency, so its base value is that currency's.
+        // Should one hold several, base-currency cash counts as itself and the
+        // rest of the base value goes to the others by amount.
+        let own: Decimal = held.iter().filter(|(c, _)| c == &ledger.base_currency).map(|(_, a)| *a).sum();
+        let foreign: Decimal = held.iter().filter(|(c, _)| c != &ledger.base_currency).map(|(_, a)| *a).sum();
+        let single = held.len() == 1;
+        for (currency, amount) in held {
+            let booked = if single {
+                balance.base
+            } else if currency == ledger.base_currency {
+                amount
+            } else if foreign.is_zero() {
+                Decimal::ZERO
+            } else {
+                (balance.base - own) * amount / foreign
+            };
+            out.push(CashBalance { broker: broker.clone(), currency, amount, booked });
         }
     }
     out

@@ -32,7 +32,16 @@
   const value = $derived(s.valuations.reduce((sum, v) => sum + Number(v.value ?? v.cost), 0))
   const unpriced = $derived(s.valuations.filter((v) => v.value === undefined).length)
   const unrealised = $derived(s.valuations.reduce((sum, v) => sum + Number(v.gain ?? 0), 0))
-  const cash = $derived(total('Assets:Cash'))
+  // Foreign cash at today's rate (as booked when there is none); the
+  // difference from what it was booked at is a currency gain or loss.
+  const cashBooked = $derived(total('Assets:Cash'))
+  const cash = $derived(
+    s.cash.reduce((sum, c) => {
+      const fx = c.currency === base ? undefined : new Map(s.fx).get(c.currency)
+      return sum + (c.currency === base ? Number(c.amount) : fx ? Number(c.amount) * Number(fx.rate) : Number(c.booked))
+    }, 0),
+  )
+  const currencyEffect = $derived(cash - cashBooked)
   // Private holdings at the value set by hand, else at cost.
   const open = $derived(s.private.filter((p) => p.open))
   const privately = $derived(open.reduce((sum, p) => sum + Number(p.value ?? p.cost), 0))
@@ -215,6 +224,7 @@
       {/if}
       <dl class="facts">
         <div><dt>{t('overview.unrealised')}</dt><dd class="num" class:loss={unrealised < 0}>{unrealised >= 0 ? '+' : ''}{money(unrealised, base)}</dd></div>
+        {#if Math.abs(currencyEffect) >= 0.005}<div title={t('overview.currencyEffectHelp')}><dt>{t('overview.currencyEffect')}</dt><dd class="num" class:loss={currencyEffect < 0}>{currencyEffect >= 0 ? '+' : ''}{money(currencyEffect, base)}</dd></div>{/if}
         <div><dt>{t('overview.putIn')}</dt><dd class="num">{money(putIn, base)}</dd></div>
         {#if owed > 0}<div><dt>{t('overview.owed')}</dt><dd class="num">−{money(owed, base)}</dd></div>{/if}
         <div><dt>{t('overview.realised')}</dt><dd class="num">{money(realised, base)}</dd></div>

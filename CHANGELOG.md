@@ -3,6 +3,10 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.15.0 — 2026-12-14
+
+- Cash in other currencies counts at today's rate in net worth, in your CFO's figures and in the simulations. The Overview shows the currency effect on cash separately, so a currency gain is not mixed up with an investment gain. Without a rate, cash counts as booked. Private holdings still count at what you paid until you give them an estimate.
+
 ## 0.14.0 — 2026-12-14
 
 - Your CFO assesses your risks: money by currency and what a 10% weaker currency would cost, what dominates, what you cannot sell quickly, and what a 30% market fall would cost. The briefing rates each risk low, medium or high against your goals, and "Assess my risks" asks for a full assessment.

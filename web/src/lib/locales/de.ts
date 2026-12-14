@@ -464,6 +464,8 @@ export const de: Record<Key, string> = {
   'private.removeConfirm': '{name} und die zugehörige Zahlung aus Ihren Büchern entfernen?',
   'private.outsideProjections': 'Nicht in Prognosen oder Zielen: Das Geld ist bis zur Auszahlung gebunden.',
   'overview.unrealised': 'Nicht realisierter Gewinn',
+  'overview.currencyEffect': "Währungseffekt auf Bargeld",
+  'overview.currencyEffectHelp': "Fremdwährungsguthaben zählt zum heutigen Kurs; das ist der Unterschied zum Kurs bei der Buchung. Er wird real, wenn Sie das Geld umtauschen.",
   'overview.unpriced': 'Positionen ohne Kurs: {count} – zum Einstand gezählt',
   'overview.onCost': 'bei {cost} Einstand',
   'overview.pricesNote': 'Kurse stammen aus Ihren Auszügen, Ihren Orders oder Ihren Eingaben. Die Browserversion ruft keine Marktdaten ab.',

@@ -464,6 +464,8 @@ export const fr: Record<Key, string> = {
   'private.removeConfirm': 'Supprimer {name} et son paiement de vos comptes ?',
   'private.outsideProjections': 'Hors projections et objectifs : l’argent est bloqué jusqu’au versement.',
   'overview.unrealised': 'Plus-value latente',
+  'overview.currencyEffect': "Effet de change sur la trésorerie",
+  'overview.currencyEffectHelp': "Les liquidités en devises comptent au cours du jour ; c'est l'écart avec le cours d'enregistrement. Il devient réel quand vous changez l'argent.",
   'overview.unpriced': 'Positions sans cours : {count} – comptées au prix de revient',
   'overview.onCost': 'pour {cost} payés',
   'overview.pricesNote': 'Les cours viennent de vos relevés, de vos ordres ou de vos saisies. La version navigateur ne récupère pas de données de marché.',

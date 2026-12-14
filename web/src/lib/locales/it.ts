@@ -464,6 +464,8 @@ export const it: Record<Key, string> = {
   'private.removeConfirm': 'Rimuovere {name} e il relativo pagamento dalla contabilità?',
   'private.outsideProjections': 'Escluso da proiezioni e obiettivi: il denaro è vincolato finché non viene pagato.',
   'overview.unrealised': 'Utile non realizzato',
+  'overview.currencyEffect': "Effetto cambio sulla liquidità",
+  'overview.currencyEffectHelp': "La liquidità in valuta estera conta al cambio di oggi; questa è la differenza dal cambio di registrazione. Diventa reale quando cambi il denaro.",
   'overview.unpriced': 'Posizioni senza prezzo: {count}, contate al costo',
   'overview.onCost': 'su {cost} pagati',
   'overview.pricesNote': 'I prezzi vengono dagli estratti conto, dalle tue operazioni o da ciò che inserisci tu. La versione per browser non scarica dati di mercato.',

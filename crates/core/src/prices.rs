@@ -93,6 +93,15 @@ impl PriceBook {
     }
 }
 
+/// Cash in the base currency: foreign cash at the latest rate, or as booked
+/// when there is no rate. Returns (today, as booked).
+pub fn cash_value(ledger: &crate::ledger::Ledger, prices: &PriceBook) -> (Decimal, Decimal) {
+    crate::reports::cash(ledger).iter().fold((Decimal::ZERO, Decimal::ZERO), |(now, booked), c| {
+        let today = prices.to_base(&Money::new(c.amount, c.currency.clone()), &ledger.base_currency).unwrap_or(c.booked);
+        (now + today, booked + c.booked)
+    })
+}
+
 /// An open position at its latest known price.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Valuation {
@@ -136,6 +145,31 @@ pub fn valuations(ledger: &Ledger, prices: &PriceBook) -> Vec<Valuation> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn foreign_cash_counts_at_the_latest_rate() {
+        use crate::ledger::{JournalEntry, Ledger, Posting};
+        let gbp = Currency::new("GBP").unwrap();
+        let mut ledger = Ledger::new(Currency::new("EUR").unwrap());
+        let day = NaiveDate::from_ymd_opt(2026, 1, 5).unwrap();
+        ledger.entries.push(JournalEntry {
+            id: "JE-1".into(),
+            date: day,
+            description: "Deposit".into(),
+            postings: vec![
+                Posting::new("Assets:Cash:IBKR:GBP", Money::new(Decimal::from(100), gbp.clone()), Decimal::from(119)),
+                Posting::new("Equity:Contributions", Money::new(Decimal::from(-100), gbp.clone()), Decimal::from(-119)),
+            ],
+            venue: None,
+            source: None,
+            notes: vec![],
+            provisional: None,
+        });
+        let mut prices = PriceBook::default();
+        assert_eq!(cash_value(&ledger, &prices), (Decimal::from(119), Decimal::from(119)), "no rate: as booked");
+        prices.fx.insert(gbp.clone(), vec![FxQuote { date: day, rate: Decimal::new(120, 2), source: QuoteSource::Manual, url: None }]);
+        assert_eq!(cash_value(&ledger, &prices), (Decimal::from(120), Decimal::from(119)));
+    }
     use super::*;
 
     fn day(d: u32) -> NaiveDate {

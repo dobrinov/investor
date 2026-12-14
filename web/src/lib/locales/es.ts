@@ -464,6 +464,8 @@ export const es: Record<Key, string> = {
   'private.removeConfirm': '¿Eliminar {name} y su pago de tu contabilidad?',
   'private.outsideProjections': 'Fuera de proyecciones y objetivos: el dinero está bloqueado hasta que se cobre.',
   'overview.unrealised': 'Ganancia latente',
+  'overview.currencyEffect': "Efecto divisa en el efectivo",
+  'overview.currencyEffectHelp': "El efectivo en otra moneda cuenta al tipo de hoy; esta es la diferencia con el tipo al que se registró. Se hace real cuando cambias el dinero.",
   'overview.unpriced': 'Posiciones sin precio: {count}, contadas al coste',
   'overview.onCost': 'sobre {cost} pagados',
   'overview.pricesNote': 'Los precios salen de tus extractos, tus operaciones o lo que escribes tú. La versión de navegador no descarga datos de mercado.',

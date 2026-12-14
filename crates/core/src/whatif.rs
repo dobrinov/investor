@@ -467,7 +467,8 @@ impl Scenario {
 /// Cash and investments held today in the base currency: investments at
 /// market value where a price is known, otherwise at what was paid.
 pub fn starting_point(ledger: &crate::ledger::Ledger, prices: &crate::prices::PriceBook) -> (f64, f64) {
-    let cash = ledger.balances().iter().filter(|(account, _)| account.starts_with("Assets:Cash:")).map(|(_, b)| to_f64(b.base)).sum();
+    // Foreign cash at today's rate, as on the Overview.
+    let cash = to_f64(crate::prices::cash_value(ledger, prices).0);
     let invested = crate::prices::valuations(ledger, prices).iter().map(|v| to_f64(v.value.unwrap_or(v.cost))).sum();
     (cash, invested)
 }

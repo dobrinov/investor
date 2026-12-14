@@ -462,6 +462,8 @@ export const en = {
   'private.removeConfirm': 'Remove {name} and its payment from your books?',
   'private.outsideProjections': 'Not in projections or goals: the money is locked until it pays out.',
   'overview.unrealised': 'Unrealised gain',
+  'overview.currencyEffect': "Currency effect on cash",
+  'overview.currencyEffectHelp': "Foreign cash counts at today's rate; this is the difference from the rates it was booked at. It becomes real when you exchange the money.",
   'overview.unpriced': 'Holdings without a price: {count} — counted at cost',
   'overview.onCost': 'on {cost} paid',
   'overview.pricesNote': 'Prices come from your statements, your trades, or what you type in. Market data is not fetched in the browser edition.',

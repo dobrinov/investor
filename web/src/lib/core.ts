@@ -56,6 +56,8 @@ export interface CashBalance {
   broker: string
   currency: string
   amount: Decimal
+  /** In the base currency when booked. */
+  booked: Decimal
 }
 
 export interface TrialBalanceRow {
