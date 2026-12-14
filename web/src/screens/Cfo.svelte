@@ -3,10 +3,11 @@
   // this computer, then a conversation about any decision. Changes it
   // suggests wait for approval, like the assistant's.
   import { tick } from 'svelte'
-  import { available, findLocalModels, saveSettings, type Bubble, type Found } from '../lib/assistant.svelte'
+  import { available, canLookUp, findLocalModels, saveSettings, type Bubble, type Found } from '../lib/assistant.svelte'
   import { cfo, picture } from '../lib/cfo.svelte'
   import { parts } from '../lib/figure'
   import Figure from '../components/Figure.svelte'
+  import ChangeArgs from '../components/ChangeArgs.svelte'
   import { t, translates } from '../lib/i18n.svelte'
   import { app } from '../lib/state.svelte'
 
@@ -51,6 +52,7 @@
   // missing, as on the Overview. The model asks for the figures and every
   // change waits for approval.
   const today = new Date().toISOString().slice(0, 10)
+  const lookUp = $derived(canLookUp(settings))
   const old = $derived(
     [...new Set((app.snapshot?.valuations ?? []).filter((v) => v.broker !== 'PHYSICAL' && (!v.quote || (Date.parse(today) - Date.parse(v.quote.date)) / 86_400_000 > 7)).map((v) => v.symbol))].join(', '),
   )
@@ -99,11 +101,17 @@
     <h2 id="offers-title">{t('cfo.offers')}</h2>
     {#if old}
       <div class="offer">
-        <p>{t('cfo.offer.prices', { symbols: old })}</p>
-        <button class="btn" onclick={() => ask(t('cfo.offer.pricesAsk', { symbols: old }))} disabled={cfo.conversation?.busy}>{t('cfo.offer.pricesButton')}</button>
+        {#if lookUp}
+          <p>{t('cfo.offer.fetch', { symbols: old })}</p>
+          <button class="btn" onclick={() => ask(t('cfo.offer.fetchAsk'))} disabled={cfo.conversation?.busy}>{t('cfo.offer.fetchButton')}</button>
+        {:else}
+          <p>{t('cfo.offer.prices', { symbols: old })}</p>
+          <button class="btn" onclick={() => ask(t('cfo.offer.pricesAsk', { symbols: old }))} disabled={cfo.conversation?.busy}>{t('cfo.offer.pricesButton')}</button>
+        {/if}
       </div>
     {/if}
     <div class="row wrap">
+      {#if lookUp && !old}<button class="btn ghost" onclick={() => ask(t('cfo.offer.fetchAsk'))} disabled={cfo.conversation?.busy}>{t('cfo.offer.fetchButton')}</button>{/if}
       <button class="btn ghost" onclick={() => ask(t('cfo.offer.tradeAsk'))} disabled={cfo.conversation?.busy}>{t('cfo.offer.trade')}</button>
       <button class="btn ghost" onclick={() => ask(t('cfo.offer.moneyAsk'))} disabled={cfo.conversation?.busy}>{t('cfo.offer.money')}</button>
     </div>
@@ -196,11 +204,7 @@
           {:else if bubble.kind === 'write'}
             <div class="approve" class:waiting={bubble.state === 'waiting'}>
               <strong>{toolName(bubble.name)}</strong>
-              <dl>
-                {#each Object.entries(bubble.args).filter(([, v]) => v !== null && v !== '' && v !== undefined) as [k, v] (k)}
-                  <div><dt>{k.replaceAll('_', ' ')}</dt><dd>{typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd></div>
-                {/each}
-              </dl>
+              <ChangeArgs args={bubble.args} />
               {#if bubble.state === 'waiting'}
                 <p class="small">{t('assistant.approveHint')}</p>
                 <div class="row">
@@ -435,21 +439,21 @@
     border-color: var(--warn-line);
     background: var(--warn-soft);
   }
-  .approve dl {
+  .approve :global(dl) {
     margin: 0;
     display: grid;
     gap: 2px;
     font-size: 13px;
   }
-  .approve dl div {
+  .approve :global(dl div) {
     display: flex;
     gap: 8px;
   }
-  .approve dt {
+  .approve :global(dt) {
     color: var(--muted);
     min-width: 96px;
   }
-  .approve dd {
+  .approve :global(dd) {
     margin: 0;
     overflow-wrap: anywhere;
   }

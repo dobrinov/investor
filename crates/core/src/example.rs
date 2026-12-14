@@ -118,7 +118,7 @@ impl Book {
 
     fn price(&mut self, symbol: &str, amount: &str, currency: &str) {
         let date = self.today - chrono::Days::new(1);
-        self.vault.prices.add_quote(symbol, Quote { date, price: Money::new(d(amount), cur(currency)), source: QuoteSource::Statement });
+        self.vault.prices.add_quote(symbol, Quote { date, price: Money::new(d(amount), cur(currency)), source: QuoteSource::Statement, url: None });
     }
 }
 
@@ -243,7 +243,7 @@ pub fn vault(today: NaiveDate, language: &str) -> Result<Vault> {
         b.price(symbol, amount, currency);
     }
     for (currency, rate) in [("USD", "0.86"), ("CHF", "1.07"), ("DKK", "0.134"), ("GBP", "1.15")] {
-        b.vault.prices.add_fx(cur(currency), FxQuote { date: today - chrono::Days::new(1), rate: d(rate), source: QuoteSource::Statement });
+        b.vault.prices.add_fx(cur(currency), FxQuote { date: today - chrono::Days::new(1), rate: d(rate), source: QuoteSource::Statement, url: None });
     }
 
     b.vault.plan = Plan {

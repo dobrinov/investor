@@ -185,7 +185,7 @@ pub fn add(vault: &mut Vault, input: &PrivateInput) -> Result<JournalEntry> {
     };
     let entry = vault.ledger.post(entry)?.clone();
     if input.currency != base && input.fx_rate.is_some() {
-        vault.prices.add_fx(input.currency.clone(), FxQuote { date: input.date, rate, source: QuoteSource::Trade });
+        vault.prices.add_fx(input.currency.clone(), FxQuote { date: input.date, rate, source: QuoteSource::Trade, url: None });
     }
     vault.private.push(PrivateHolding {
         id,
@@ -282,7 +282,7 @@ pub fn pay_out(vault: &mut Vault, id: &str, input: &PayoutInput) -> Result<Journ
     };
     let entry = vault.ledger.post(entry)?.clone();
     if input.currency != base && input.fx_rate.is_some() {
-        vault.prices.add_fx(input.currency.clone(), FxQuote { date: input.date, rate, source: QuoteSource::Trade });
+        vault.prices.add_fx(input.currency.clone(), FxQuote { date: input.date, rate, source: QuoteSource::Trade, url: None });
     }
     let holding = vault.private.iter_mut().find(|h| h.id == id).expect("found above");
     holding.paid_out = Some(PaidOut {

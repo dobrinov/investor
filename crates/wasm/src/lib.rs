@@ -453,7 +453,7 @@ impl Session {
         let date = date.parse().map_err(bad_input)?;
         let amount = amount.trim().replace(',', ".").parse().map_err(bad_input)?;
         let price = Money::new(amount, Currency::new(currency).map_err(core_error)?);
-        self.vault.prices.add_quote(symbol, Quote { date, price, source: QuoteSource::Manual });
+        self.vault.prices.add_quote(symbol, Quote { date, price, source: QuoteSource::Manual, url: None });
         Ok(())
     }
 
@@ -462,7 +462,7 @@ impl Session {
     pub fn set_fx_rate(&mut self, currency: &str, date: &str, rate: &str) -> Result<(), JsError> {
         let date = date.parse().map_err(bad_input)?;
         let rate = rate.trim().replace(',', ".").parse().map_err(bad_input)?;
-        self.vault.prices.add_fx(Currency::new(currency).map_err(core_error)?, FxQuote { date, rate, source: QuoteSource::Manual });
+        self.vault.prices.add_fx(Currency::new(currency).map_err(core_error)?, FxQuote { date, rate, source: QuoteSource::Manual, url: None });
         Ok(())
     }
 

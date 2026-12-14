@@ -27,6 +27,9 @@ pub struct Quote {
     pub date: NaiveDate,
     pub price: Money,
     pub source: QuoteSource,
+    /// The page a looked-up price was read from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +38,9 @@ pub struct FxQuote {
     /// Units of the base currency for one unit of this currency.
     pub rate: Decimal,
     pub source: QuoteSource,
+    /// The page a looked-up rate was read from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,11 +149,11 @@ mod tests {
     #[test]
     fn keeps_order_and_prefers_stronger_sources() {
         let mut book = PriceBook::default();
-        book.add_quote("VWCE", Quote { date: day(20), price: eur(130), source: QuoteSource::Statement });
-        book.add_quote("VWCE", Quote { date: day(10), price: eur(120), source: QuoteSource::Trade });
-        book.add_quote("VWCE", Quote { date: day(20), price: eur(131), source: QuoteSource::Trade });
+        book.add_quote("VWCE", Quote { date: day(20), price: eur(130), source: QuoteSource::Statement, url: None });
+        book.add_quote("VWCE", Quote { date: day(10), price: eur(120), source: QuoteSource::Trade, url: None });
+        book.add_quote("VWCE", Quote { date: day(20), price: eur(131), source: QuoteSource::Trade, url: None });
         assert_eq!(book.latest("VWCE").unwrap().price, eur(130), "a trade does not replace a statement price");
-        book.add_quote("VWCE", Quote { date: day(20), price: eur(132), source: QuoteSource::Manual });
+        book.add_quote("VWCE", Quote { date: day(20), price: eur(132), source: QuoteSource::Manual, url: None });
         assert_eq!(book.latest("VWCE").unwrap().price, eur(132));
         let dates: Vec<_> = book.quotes["VWCE"].iter().map(|q| q.date).collect();
         assert_eq!(dates, [day(10), day(20)]);

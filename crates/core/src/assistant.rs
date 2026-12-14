@@ -40,11 +40,14 @@ fund costs) and come from simulated markets: give ranges, not promises. Tax figu
 unverified: say so. Before suggesting a purchase or sale, run preview_trade and project to show its effects. When the preview shows a `deposit`, \
 offer to record the money arriving at the broker with move_money (from one of their bank accounts, or as new money) before \
 record_trade. Record every movement of money between accounts with move_money, never by changing balances, so the books \
-stay reconciled. Never guess a price: ask for the price the person sees at their broker before set_price. You are not a \
+stay reconciled. Never guess a price or a rate: take it from the person's broker, or, when you can read the web, from a page \
+you have just read, recorded with update_prices and the page's address (say when a figure came only from a search summary). \
+You are not a \
 licensed adviser: explain trade-offs instead of giving orders, and answer in the person's language.";
 
-const WRITES: [&str; 18] = [
+const WRITES: [&str; 19] = [
     "record_trade",
+    "update_prices",
     "move_money",
     "add_bank_account",
     "update_bank_balance",
@@ -136,6 +139,10 @@ pub fn tools(writes: bool) -> Value {
             json!({ "name": "add_debt", "description": "Adds a debt kept by hand, such as a mortgage, car loan or credit card, with what is owed now. It comes off net worth.", "input_schema": schema(json!({ "name": { "type": "string" }, "kind": { "type": "string", "enum": ["mortgage", "car", "personal", "student", "credit_card", "family", "other"] }, "currency": { "type": "string" }, "owed": { "type": "string", "description": "What is still owed, positive" }, "rate": { "type": "string", "description": "Yearly interest rate as a fraction, e.g. 0.069" }, "monthly": { "type": "string", "description": "Regular monthly payment" }, "date": date, "fx_rate": fx }), &["name", "kind", "currency", "owed"]) }),
             json!({ "name": "update_debt", "description": "Sets what is still owed on a debt on a date; paying it down counts as money put in. Can also change its rate or monthly payment.", "input_schema": schema(json!({ "debt": { "type": "string", "description": "The debt's name or id (see portfolio)" }, "owed": { "type": "string" }, "rate": { "type": "string" }, "monthly": { "type": "string" }, "date": date, "fx_rate": fx }), &["debt"]) }),
             json!({ "name": "set_price", "description": "Sets the price of a holding on a date, e.g. from the person's broker.", "input_schema": schema(json!({ "symbol": { "type": "string" }, "price": { "type": "string" }, "currency": { "type": "string" }, "date": date }), &["symbol", "price", "currency"]) }),
+            json!({ "name": "update_prices", "description": "Updates the prices of holdings and exchange rates in one change, each read from a public page: give the page's address as `source` and the date the figure is for (a closing price's day, not today, when the market has not closed). Use the listing in the currency the person holds it in (e.g. a fund on Xetra in EUR). For a rate give `rate` (base currency for one unit of `currency`) or `per_base` (units of `currency` for one unit of the base currency, as the ECB quotes it).", "input_schema": schema(json!({
+                "prices": { "type": "array", "items": schema(json!({ "symbol": { "type": "string" }, "price": { "type": "string" }, "currency": { "type": "string" }, "date": date, "source": { "type": "string", "description": "the page's address" } }), &["symbol", "price", "currency", "date", "source"]) },
+                "rates": { "type": "array", "items": schema(json!({ "currency": { "type": "string" }, "rate": { "type": "string" }, "per_base": { "type": "string" }, "date": date, "source": { "type": "string", "description": "the page's address" } }), &["currency", "date", "source"]) }
+            }), &[]) }),
             json!({ "name": "set_fx_rate", "description": "Sets an exchange rate: how much of the base currency one unit of `currency` buys.", "input_schema": schema(json!({ "currency": { "type": "string" }, "rate": { "type": "string" }, "date": date }), &["currency", "rate"]) }),
             json!({ "name": "record_metal", "description": "Records buying or selling physical gold, silver, platinum or palladium (coins and bars). `amount` is everything paid or received, premium and fees included.", "input_schema": schema(json!({ "side": { "type": "string", "enum": ["buy", "sell"] }, "metal": { "type": "string", "enum": ["gold", "silver", "platinum", "palladium"] }, "weight": { "type": "string", "description": "Fine (pure) metal" }, "unit": { "type": "string", "enum": ["oz", "g"], "description": "Troy ounces or grams; default oz" }, "amount": { "type": "string" }, "currency": { "type": "string" }, "date": date, "fx_rate": fx, "description": { "type": "string", "description": "e.g. 2 x Krugerrand 1 oz" } }), &["side", "metal", "weight", "amount", "currency"]) }),
             json!({ "name": "set_metal_price", "description": "Sets the price of a metal per troy ounce or gram.", "input_schema": schema(json!({ "metal": { "type": "string", "enum": ["gold", "silver", "platinum", "palladium"] }, "price": { "type": "string" }, "unit": { "type": "string", "enum": ["oz", "g"], "description": "Default oz" }, "currency": { "type": "string" }, "date": date, "fx_rate": fx }), &["metal", "price", "currency"]) }),
@@ -182,6 +189,7 @@ pub fn call(v: &mut Vault, name: &str, args: &Value, env: &Env) -> Result<Value>
         "update_debt" => update_debt(v, args, env),
         "set_price" => set_price(v, args, env),
         "set_fx_rate" => set_fx_rate(v, args, env),
+        "update_prices" => update_prices(v, args, env),
         "record_metal" => record_metal(v, args, env),
         "set_metal_price" => set_metal_price(v, args, env),
         "add_private_holding" => add_private_holding(v, args, env),
@@ -656,7 +664,7 @@ fn set_price(v: &mut Vault, args: &Value, env: &Env) -> Result<Value> {
     if price.amount <= Decimal::ZERO {
         return Err(Error::user("metal.priceNotPositive"));
     }
-    v.prices.add_quote(&symbol, Quote { date: date(args, env)?, price: price.clone(), source: QuoteSource::Manual });
+    v.prices.add_quote(&symbol, Quote { date: date(args, env)?, price: price.clone(), source: QuoteSource::Manual, url: None });
     Ok(json!({ "symbol": symbol, "price": price }))
 }
 
@@ -666,8 +674,72 @@ fn set_fx_rate(v: &mut Vault, args: &Value, env: &Env) -> Result<Value> {
     if rate <= Decimal::ZERO {
         return Err(Error::user("fx.notPositive"));
     }
-    v.prices.add_fx(currency.clone(), FxQuote { date: date(args, env)?, rate, source: QuoteSource::Manual });
+    v.prices.add_fx(currency.clone(), FxQuote { date: date(args, env)?, rate, source: QuoteSource::Manual, url: None });
     Ok(json!({ "currency": currency, "rate": rate, "base": v.settings.base_currency }))
+}
+
+/// Prices and rates looked up on the web, all checked before any is kept.
+fn update_prices(v: &mut Vault, args: &Value, env: &Env) -> Result<Value> {
+    let list = |key: &str| args.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let (prices, rates) = (list("prices"), list("rates"));
+    if prices.is_empty() && rates.is_empty() {
+        return Err(bad("give prices or rates"));
+    }
+    let source = |item: &Value| -> Result<String> {
+        let url = required(item, "source")?;
+        if url.starts_with("https://") || url.starts_with("http://") { Ok(url.to_owned()) } else { Err(bad(format!("source is not a web address: {url}"))) }
+    };
+    let day = |item: &Value| -> Result<NaiveDate> {
+        let day = date(item, env)?;
+        if day > env.today { Err(bad(format!("{day} is in the future"))) } else { Ok(day) }
+    };
+    let held: Vec<String> = crate::prices::valuations(&v.ledger, &v.prices).into_iter().map(|h| h.symbol).collect();
+    let mut quotes = Vec::new();
+    for item in &prices {
+        let symbol = required(item, "symbol")?.to_uppercase();
+        if !held.contains(&symbol) {
+            return Err(bad(format!("{symbol} is not among the holdings")));
+        }
+        let price = Money::new(amount(item, "price")?, currency(item, "currency")?);
+        if price.amount <= Decimal::ZERO {
+            return Err(Error::user("metal.priceNotPositive"));
+        }
+        quotes.push((symbol, Quote { date: day(item)?, price, source: QuoteSource::Manual, url: Some(source(item)?) }));
+    }
+    let base = v.settings.base_currency.clone();
+    let mut fx = Vec::new();
+    for item in &rates {
+        let cur = currency(item, "currency")?;
+        if cur == base {
+            return Err(bad(format!("{cur} is the base currency")));
+        }
+        let rate = match (decimal(item, "rate")?, decimal(item, "per_base")?) {
+            (Some(rate), _) => rate,
+            (None, Some(per)) if per > Decimal::ZERO => (Decimal::ONE / per).round_dp(8),
+            (None, Some(_)) => return Err(Error::user("fx.notPositive")),
+            (None, None) => return Err(bad("rate or per_base is required")),
+        };
+        if rate <= Decimal::ZERO {
+            return Err(Error::user("fx.notPositive"));
+        }
+        fx.push((cur, FxQuote { date: day(item)?, rate, source: QuoteSource::Manual, url: Some(source(item)?) }));
+    }
+    // How much each figure moved, so a wrong listing or currency stands out.
+    let change = |was: Option<Decimal>, now: Decimal| was.filter(|w| !w.is_zero()).map(|w| ((now - w) / w * Decimal::ONE_HUNDRED).round_dp(1));
+    let mut out_prices = Vec::new();
+    for (symbol, q) in quotes {
+        let was = v.prices.latest(&symbol).map(|w| w.price.clone());
+        let moved = change(was.as_ref().filter(|w| w.currency == q.price.currency).map(|w| w.amount), q.price.amount);
+        out_prices.push(json!({ "symbol": symbol, "price": q.price, "date": q.date, "was": was, "change_percent": moved, "source": q.url }));
+        v.prices.add_quote(&symbol, q);
+    }
+    let mut out_rates = Vec::new();
+    for (cur, q) in fx {
+        let was = v.prices.latest_fx(&cur).map(|w| w.rate);
+        out_rates.push(json!({ "currency": cur, "rate": q.rate, "base": base, "date": q.date, "was": was, "change_percent": change(was, q.rate), "source": q.url }));
+        v.prices.add_fx(cur, q);
+    }
+    Ok(json!({ "prices": out_prices, "rates": out_rates, "note": "a change of more than 20% usually means another listing or currency: check it with the person" }))
 }
 
 fn metal_of(args: &Value) -> Result<Metal> {
@@ -836,7 +908,7 @@ mod tests {
     fn every_tool_is_listed_and_reads_are_separate() {
         let all = tools(true);
         let names: Vec<&str> = all.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 27);
+        assert_eq!(names.len(), 28);
         assert!(WRITES.iter().all(|w| names.contains(w)));
         assert_eq!(tools(false).as_array().unwrap().len(), 9);
     }
@@ -849,6 +921,41 @@ mod tests {
             call(&mut v, name, &json!({}), &env("r")).unwrap();
         }
         call(&mut v, "preview_trade", &json!({ "side": "buy", "broker": "IBKR", "symbol": "VWCE", "units": "2" }), &env("r")).unwrap();
+        assert_eq!(v, before);
+    }
+
+    #[test]
+    fn looked_up_prices_and_rates_keep_their_page() {
+        let mut v = example();
+        let page = "https://example.com/vwce";
+        let out = call(
+            &mut v,
+            "update_prices",
+            &json!({
+                "prices": [{ "symbol": "vwce", "price": "131.5", "currency": "EUR", "date": "2026-10-24", "source": page }],
+                "rates": [{ "currency": "USD", "per_base": "1.25", "date": "2026-10-24", "source": "https://www.ecb.europa.eu/" }]
+            }),
+            &env("u1"),
+        )
+        .unwrap();
+        let quote = v.prices.latest("VWCE").unwrap();
+        assert_eq!((quote.price.amount, quote.url.as_deref()), (Decimal::new(1315, 1), Some(page)));
+        assert_eq!(v.prices.latest_fx(&Currency::new("USD").unwrap()).unwrap().rate, Decimal::new(8, 1), "1.25 USD per EUR is 0.8 EUR per USD");
+        assert!(!out["prices"][0]["change_percent"].is_null());
+
+        let before = v.clone();
+        let refused = [
+            json!({}),
+            json!({ "prices": [{ "symbol": "VWCE", "price": "1", "currency": "EUR", "date": "2026-10-24" }] }),
+            json!({ "prices": [{ "symbol": "VWCE", "price": "1", "currency": "EUR", "date": "2026-10-24", "source": "my broker" }] }),
+            json!({ "prices": [{ "symbol": "NOPE", "price": "1", "currency": "EUR", "date": "2026-10-24", "source": page }] }),
+            json!({ "prices": [{ "symbol": "VWCE", "price": "1", "currency": "EUR", "date": "2026-11-24", "source": page }] }),
+            // One bad figure keeps the good one out too.
+            json!({ "prices": [{ "symbol": "VWCE", "price": "140", "currency": "EUR", "date": "2026-10-24", "source": page }], "rates": [{ "currency": "EUR", "rate": "1", "date": "2026-10-24", "source": page }] }),
+        ];
+        for args in refused {
+            assert!(call(&mut v, "update_prices", &args, &env("u2")).is_err(), "{args}");
+        }
         assert_eq!(v, before);
     }
 

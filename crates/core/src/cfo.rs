@@ -177,7 +177,7 @@ pub fn picture(v: &Vault, today: NaiveDate, pack: Option<&JurisdictionPack>) -> 
         add(
             "stale_prices",
             Severity::Low,
-            json!({ "holdings": stale, "note": "values use old prices or cost; offer to update them with set_price, using the prices the person reads at their broker (never guess one)" }),
+            json!({ "holdings": stale, "note": "values use old prices or cost; offer to update them: look them up on public pages with update_prices if you can read the web, otherwise ask for the prices the person reads at their broker (never guess one)" }),
         );
     }
     signals.sort_by_key(|s| s.severity);
@@ -224,7 +224,7 @@ fn upkeep(v: &Vault, today: NaiveDate, stale: &[Value]) -> Vec<Value> {
     let age = |d: NaiveDate| (today - d).num_days();
     let mut out = Vec::new();
     for s in stale {
-        out.push(json!({ "kind": "price", "about": s, "ask": "the price the broker shows now", "record_with": "set_price" }));
+        out.push(json!({ "kind": "price", "about": s, "ask": "the price now: look it up if you can read the web, or ask for the one the broker shows", "record_with": "update_prices (looked up) or set_price" }));
     }
     for b in crate::bank::balances(v) {
         if b.updated.is_none_or(|d| age(d) > DAYS) {
@@ -273,8 +273,8 @@ fn upkeep(v: &Vault, today: NaiveDate, stale: &[Value]) -> Vec<Value> {
             continue;
         };
         match v.prices.latest_fx(&currency) {
-            None => out.push(json!({ "kind": "fx_rate", "currency": c, "ask": "today's rate", "record_with": "set_fx_rate" })),
-            Some(q) if age(q.date) > DAYS => out.push(json!({ "kind": "fx_rate", "currency": c, "rate": q.rate, "date": q.date, "ask": "today's rate", "record_with": "set_fx_rate" })),
+            None => out.push(json!({ "kind": "fx_rate", "currency": c, "ask": "today's rate", "record_with": "update_prices (looked up) or set_fx_rate" })),
+            Some(q) if age(q.date) > DAYS => out.push(json!({ "kind": "fx_rate", "currency": c, "rate": q.rate, "date": q.date, "ask": "today's rate", "record_with": "update_prices (looked up) or set_fx_rate" })),
             _ => {}
         }
     }

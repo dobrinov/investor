@@ -181,7 +181,7 @@ pub fn set_owed(vault: &mut Vault, id: &str, input: &BalanceInput) -> Result<Opt
     };
     let entry = vault.ledger.post(entry)?.clone();
     if debt.currency != base && input.fx_rate.is_some() {
-        vault.prices.add_fx(debt.currency.clone(), FxQuote { date: input.date, rate, source: QuoteSource::Manual });
+        vault.prices.add_fx(debt.currency.clone(), FxQuote { date: input.date, rate, source: QuoteSource::Manual, url: None });
     }
     Ok(Some(entry))
 }

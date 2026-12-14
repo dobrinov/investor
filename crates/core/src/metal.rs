@@ -177,10 +177,10 @@ impl MetalInput {
         let symbol = self.metal.symbol();
         if first_price && vault.prices.latest(symbol).is_none() {
             let per_gram = Money::new((self.amount / self.grams).round_dp(4), self.currency.clone());
-            vault.prices.add_quote(symbol, Quote { date: self.date, price: per_gram, source: QuoteSource::Trade });
+            vault.prices.add_quote(symbol, Quote { date: self.date, price: per_gram, source: QuoteSource::Trade, url: None });
         }
         if self.currency != vault.ledger.base_currency && self.fx_rate.is_some() {
-            vault.prices.add_fx(self.currency.clone(), FxQuote { date: self.date, rate, source: QuoteSource::Trade });
+            vault.prices.add_fx(self.currency.clone(), FxQuote { date: self.date, rate, source: QuoteSource::Trade, url: None });
         }
     }
 }
@@ -247,9 +247,9 @@ pub fn set_price(vault: &mut Vault, input: &MetalPrice) -> Result<()> {
     }
     let rate = rate(vault, &input.currency, input.fx_rate)?;
     let price = Money::new(input.per_gram, input.currency.clone());
-    vault.prices.add_quote(input.metal.symbol(), Quote { date: input.date, price, source: QuoteSource::Manual });
+    vault.prices.add_quote(input.metal.symbol(), Quote { date: input.date, price, source: QuoteSource::Manual, url: None });
     if input.currency != vault.ledger.base_currency && input.fx_rate.is_some() {
-        vault.prices.add_fx(input.currency.clone(), FxQuote { date: input.date, rate, source: QuoteSource::Manual });
+        vault.prices.add_fx(input.currency.clone(), FxQuote { date: input.date, rate, source: QuoteSource::Manual, url: None });
     }
     Ok(())
 }

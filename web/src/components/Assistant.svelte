@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChangeArgs from './ChangeArgs.svelte'
   // The magic button in the bottom-right corner and the assistant it opens.
   // On the website it explains that the assistant needs the desktop app; in
   // the app it sets up a model, then chats with the person's books as
@@ -241,11 +242,7 @@
           {:else if bubble.kind === 'write'}
             <div class="approve" class:waiting={bubble.state === 'waiting'}>
               <strong>{toolName(bubble.name)}</strong>
-              <dl>
-                {#each Object.entries(bubble.args).filter(([, v]) => v !== null && v !== '' && v !== undefined) as [k, v] (k)}
-                  <div><dt>{k.replaceAll('_', ' ')}</dt><dd>{typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd></div>
-                {/each}
-              </dl>
+              <ChangeArgs args={bubble.args} />
               {#if bubble.state === 'waiting'}
                 <p class="small">{t('assistant.approveHint')}</p>
                 <div class="actions">
@@ -592,21 +589,21 @@
     border-color: var(--warn-line);
     background: var(--warn-soft);
   }
-  .approve dl {
+  .approve :global(dl) {
     margin: 0;
     display: grid;
     gap: 2px;
     font-size: 13px;
   }
-  .approve dl div {
+  .approve :global(dl div) {
     display: flex;
     gap: 8px;
   }
-  .approve dt {
+  .approve :global(dt) {
     color: var(--muted);
     min-width: 96px;
   }
-  .approve dd {
+  .approve :global(dd) {
     margin: 0;
     overflow-wrap: anywhere;
   }

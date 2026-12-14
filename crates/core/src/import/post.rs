@@ -147,7 +147,7 @@ fn record_prices(prices: &mut PriceBook, base: &Currency, event: &Event) {
     if let Some(fx) = event.fx.as_ref().filter(|fx| &fx.currency != base)
         && let Some(rate) = fx.to_base(Decimal::ONE)
     {
-        prices.add_fx(fx.currency.clone(), FxQuote { date: event.date, rate, source: QuoteSource::Statement });
+        prices.add_fx(fx.currency.clone(), FxQuote { date: event.date, rate, source: QuoteSource::Statement, url: None });
     }
     let (symbol, price, source) = match &event.kind {
         EventKind::Buy { instrument, units, amount, .. } | EventKind::Sell { instrument, units, amount, .. } if !units.is_zero() => {
@@ -158,7 +158,7 @@ fn record_prices(prices: &mut PriceBook, base: &Currency, event: &Event) {
         }
         _ => return,
     };
-    prices.add_quote(symbol, Quote { date: event.date, price, source });
+    prices.add_quote(symbol, Quote { date: event.date, price, source, url: None });
 }
 
 fn instrument_of(kind: &EventKind) -> Option<&Instrument> {

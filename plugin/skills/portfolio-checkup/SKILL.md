@@ -43,6 +43,9 @@ recompute what a tool already returns.
 
 The check-up itself changes nothing. If the person wants to act, offer the
 matching write and make it only after they say yes: `update_bank_balance`
-for a balance that changed, `set_price` for a stale price, `save_goal` or
+for a balance that changed, `update_prices` for stale prices and exchange
+rates (look each one up on a public page if you can read the web, and give
+the page as its `source`; otherwise ask for the price their broker shows and
+use `set_price`), `save_goal` or
 `update_profile` for a new monthly amount. Say what changed afterwards;
 `undo_last_change` takes it back.

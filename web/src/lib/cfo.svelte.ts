@@ -2,7 +2,7 @@
 // out and says what matters most and what to do about it. The figures come
 // from the app; the model explains them and puts them in order. Briefings
 // stay in memory only, never in browser storage.
-import { complete, Conversation, loadSettings, type ModelSettings } from './assistant.svelte'
+import { canLookUp, complete, Conversation, loadSettings, type ModelSettings } from './assistant.svelte'
 import { CHART_GUIDE, figure, type Figure } from './figure'
 import { i18n } from './i18n.svelte'
 import { app } from './state.svelte'
@@ -43,18 +43,27 @@ Weigh things in this order: safety first (an emergency fund, expensive debt), th
 \`signals\` are facts the app found worth acting on, most serious first; use them, but judge for yourself what matters most.
 Be specific with their own figures, explain trade-offs, and say when something is a judgement call.
 \`upkeep\` lists what may be out of date in their books. When you go through it, ask about one or two things at a time, simplest first, and record each answer once they approve.
-You can also do the bookkeeping for them: offer it whenever it helps, and do it once they agree. Update old prices (\`stale_prices\`) with the prices they read at their broker; plan a trade with them (preview it first); record money moving between their accounts, a currency exchange or a transfer fee; record a trade once they have placed it. Every change waits for their approval in the app.
+You can also do the bookkeeping for them: offer it whenever it helps, and do it once they agree. Plan a trade with them (preview it first); record money moving between their accounts, a currency exchange or a transfer fee; record a trade once they have placed it. Every change waits for their approval in the app.
+{prices}
 You are not a licensed adviser: do not name specific securities to buy; talk in principles (for example a low-cost, broadly diversified fund) and what to check.`
+
+const LOOK_UP = `Keep prices and exchange rates current: when \`stale_prices\` or \`upkeep\` shows old ones, offer to look them up and update them yourself, and do it when they ask (update_prices, with each page's address). Mention any figure that moved more than 20%: it may be another listing or currency.`
+const ASK = `Keep prices and exchange rates current: when \`stale_prices\` or \`upkeep\` shows old ones, offer to update them with the prices and rates they read at their broker (you cannot look them up yourself).`
+
+/** The role, with what this model can do about prices. */
+function role(): string {
+  return ROLE.replace('{prices}', canLookUp(loadSettings()) ? LOOK_UP : ASK)
+}
 
 /** The CFO's role and the picture, for the system prompt of a conversation. */
 export function persona(): string {
-  return `${ROLE}\n\n${CHART_GUIDE}\nTo draw one in an answer, put its JSON alone in a fenced block: \`\`\`chart, then the JSON, then \`\`\`.\n\nTheir financial picture now (the financial_picture tool's result):\n${picture()}`
+  return `${role()}\n\n${CHART_GUIDE}\nTo draw one in an answer, put its JSON alone in a fenced block: \`\`\`chart, then the JSON, then \`\`\`.\n\nTheir financial picture now (the financial_picture tool's result):\n${picture()}`
 }
 
 const FORMAT = `Write a short briefing. Reply with JSON only, no other text, in this shape:
 {"headline": "one sentence on where they stand",
  "summary": "two or three sentences",
- "actions": [{"title": "what to do, as an instruction", "why": "the reason, with their figures", "impact": "what it is worth or changes", "priority": "now" | "soon" | "later", "offer": "only when you can do it for them in the app (update prices, plan or record a trade, move money): their request to you in their own words, e.g. 'Update the prices of VUAA and VWCE'"}],
+ "actions": [{"title": "what to do, as an instruction", "why": "the reason, with their figures", "impact": "what it is worth or changes", "priority": "now" | "soon" | "later", "offer": "only when you can do it for them in the app (update prices and rates, plan or record a trade, move money): their request to you in their own words, e.g. 'Update the prices of VUAA and VWCE'"}],
  "watch": ["a risk to keep an eye on"],
  "questions": ["a question worth asking themselves"],
  "charts": [a chart, as described below]}
@@ -103,7 +112,7 @@ class Cfo {
     this.busy = true
     this.error = ''
     try {
-      const system = `${ROLE}\n\nAnswer in ${language()}.`
+      const system = `${role()}\n\nAnswer in ${language()}.`
       const text = await complete(settings, system, `${FORMAT}\n\nTheir financial picture:\n${picture()}`)
       this.briefing = parse(text)
       this.at = new Date()

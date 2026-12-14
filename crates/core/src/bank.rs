@@ -138,7 +138,7 @@ pub fn set_balance(vault: &mut Vault, id: &str, input: &BalanceInput) -> Result<
     };
     let entry = vault.ledger.post(entry)?.clone();
     if account.currency != base && input.fx_rate.is_some() {
-        vault.prices.add_fx(account.currency.clone(), FxQuote { date: input.date, rate, source: QuoteSource::Manual });
+        vault.prices.add_fx(account.currency.clone(), FxQuote { date: input.date, rate, source: QuoteSource::Manual, url: None });
     }
     Ok(Some(entry))
 }

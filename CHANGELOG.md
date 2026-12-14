@@ -3,6 +3,12 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.10.0 — 2026-12-14
+
+- With Claude Code, your CFO looks up the latest prices of your holdings and exchange rates on the web and updates them for you. Ask it to, or say yes when it offers because a price is old. Before you approve, you see each figure with its date and the site it came from, and the site's address stays with the price.
+- The approval card lists several figures as readable lines, not code.
+- 0.9.0 reached Windows and Linux only; this release brings it to macOS too.
+
 ## 0.9.0 — 2026-12-14
 
 - Your CFO does the bookkeeping with you. It offers to update old prices, plan a trade, or record money you moved, and every change waits for your approval. With Claude Code it can now record changes too, not only advise.

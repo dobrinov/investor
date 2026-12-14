@@ -339,3 +339,43 @@ test('your CFO offers to do the bookkeeping, and Claude Code records a transfer 
   await page.getByRole('button', { name: /All entries/ }).click()
   await expect(page.getByRole('tab', { name: 'Journal' })).toBeVisible()
 })
+
+test('with Claude Code your CFO looks up prices and rates on the web and updates them once you approve', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>
+    const asked: { system: string; prompt: string; web?: boolean }[] = []
+    w.__asked = asked
+    const today = new Date().toISOString().slice(0, 10)
+    const call = { name: 'update_prices', args: { prices: [{ symbol: 'VWCE', price: '150.25', currency: 'EUR', date: today, source: 'https://www.example-exchange.com/vwce' }], rates: [{ currency: 'USD', per_base: '1.25', date: today, source: 'https://www.ecb.europa.eu/rates' }] } }
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args: { system: string; prompt: string; web?: boolean }) => {
+        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
+        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
+        if (cmd === 'model_request') return { status: 404, body: '' }
+        if (cmd === 'claude_code_ask') {
+          asked.push(args)
+          if (args.prompt.includes('Result of update_prices')) return 'Updated VWCE and the USD rate.'
+          return `I looked them up.\n\n\`\`\`tool\n${JSON.stringify(call)}\n\`\`\``
+        }
+        return null
+      },
+    }
+  })
+  await page.goto('/app/#example')
+  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
+  await page.getByRole('button', { name: 'Find models on this computer' }).click()
+  await page.getByRole('button', { name: /Use Claude Code/ }).click()
+  await page.getByRole('button', { name: 'Update rates and prices' }).click()
+  await expect(page.getByText('I looked them up.')).toBeVisible()
+  await expect(page.getByText(/VWCE · 150.25 · EUR/)).toBeVisible()
+  await expect(page.getByText(/example-exchange\.com/)).toBeVisible()
+  await page.getByRole('button', { name: 'Approve' }).click()
+  await expect(page.getByText('Updated VWCE and the USD rate.')).toBeVisible()
+  const asked = await page.evaluate(() => (window as unknown as { __asked: { system: string; web?: boolean }[] }).__asked)
+  expect(asked[0].web).toBe(true)
+  expect(asked[0].system).toContain('WebSearch')
+  expect(asked[0].system).toContain('offer to look them up')
+
+  await page.locator('aside nav').getByRole('button', { name: 'Overview' }).click()
+  await expect(page.getByText('150.25').first()).toBeVisible()
+})

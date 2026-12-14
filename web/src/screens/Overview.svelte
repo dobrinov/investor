@@ -10,7 +10,7 @@
   import { date, money, rate as formatRate, units } from '../lib/format'
   import { t } from '../lib/i18n.svelte'
   import { app } from '../lib/state.svelte'
-  import { available } from '../lib/assistant.svelte'
+  import { available, canLookUp } from '../lib/assistant.svelte'
   import { cfo } from '../lib/cfo.svelte'
 
   const STALE_DAYS = 7
@@ -101,7 +101,7 @@
   function askCfo(): void {
     app.view = 'cfo'
     window.scrollTo(0, 0)
-    void cfo.ask(t('cfo.offer.pricesAsk', { symbols: oldPrices.join(', ') }))
+    void cfo.ask(canLookUp(cfo.settings) ? t('cfo.offer.fetchAsk') : t('cfo.offer.pricesAsk', { symbols: oldPrices.join(', ') }))
   }
 
   function fixPrice(v: Valuation): void {

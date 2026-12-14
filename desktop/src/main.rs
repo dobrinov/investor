@@ -178,10 +178,11 @@ struct ClaudeReply {
     is_error: bool,
 }
 
-/// One answer from Claude Code with the person's own sign-in. It runs with
-/// no tools and in an empty folder, so it only reads what it is sent.
+/// One answer from Claude Code with the person's own sign-in. It runs in an
+/// empty folder with no tools, so it only reads what it is sent; with `web`
+/// it may also search and read public pages, e.g. to look up prices.
 #[tauri::command]
-async fn claude_code_ask(system: String, prompt: String) -> Result<String, String> {
+async fn claude_code_ask(system: String, prompt: String, web: Option<bool>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         use std::io::Write;
         let program = claude_code().ok_or("Claude Code was not found on this computer")?;
@@ -191,8 +192,9 @@ async fn claude_code_ask(system: String, prompt: String) -> Result<String, Strin
         let mut path = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default();
         path.extend(program.parent().map(PathBuf::from));
         path.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+        let tools = if web.unwrap_or(false) { "WebSearch,WebFetch" } else { "" };
         let mut child = std::process::Command::new(&program)
-            .args(["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--system-prompt", &system])
+            .args(["-p", "--output-format", "json", "--tools", tools, "--allowedTools", tools, "--strict-mcp-config", "--no-session-persistence", "--system-prompt", &system])
             .current_dir(&folder)
             .env("PATH", std::env::join_paths(path).map_err(|e| e.to_string())?)
             .stdin(std::process::Stdio::piped())
