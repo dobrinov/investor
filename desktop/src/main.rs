@@ -218,6 +218,27 @@ async fn claude_code_ask(system: String, prompt: String, web: Option<bool>) -> R
     .map_err(|e| e.to_string())?
 }
 
+/// Opens a web page in the person's browser, e.g. a fund's details. Only
+/// http and https addresses, so a page cannot start anything else.
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    let ok = (url.starts_with("https://") || url.starts_with("http://")) && !url.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'' || c.is_control());
+    if !ok {
+        return Err("only web addresses can be opened".into());
+    }
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = std::process::Command::new("xdg-open");
+    command.arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// When the file was last changed, in milliseconds since 1970.
 #[tauri::command]
 async fn modified_invest(path: String) -> Result<u64, String> {
@@ -283,6 +304,7 @@ fn main() {
             modified_invest,
             claude_code_path,
             claude_code_ask,
+            open_url,
             app_version,
             update_check,
             update_install,

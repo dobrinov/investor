@@ -4,7 +4,9 @@
   // the journal entry — and only then record it.
   import Chart from '../components/Chart.svelte'
   import Help from '../components/Help.svelte'
-  import type { Entry, FeeKind, TradeInput, TradeOutlook } from '../lib/core'
+  import InvestmentPlans from '../components/InvestmentPlans.svelte'
+  import { checkStep } from '../lib/investments'
+  import type { Entry, FeeKind, Investment, PlannedTrade, TradeInput, TradeOutlook } from '../lib/core'
   import { packs, brokers } from '../lib/configs'
   import { country, date as formatDate, decimal, money, units as formatUnits, whole } from '../lib/format'
   import { i18n, t } from '../lib/i18n.svelte'
@@ -142,12 +144,46 @@
   const bufferGoal = $derived(s.plan.goals.find((g) => g.kind === 'emergency_fund'))
   const bufferTarget = $derived(bufferGoal && spending > 0 ? Number(bufferGoal.target) * spending : 0)
 
+  // A trade from an investment plan: the form starts from the plan, and once
+  // recorded the plan's trade is ticked off with the journal entry.
+  let fromPlan = $state<{ plan: Investment; step: PlannedTrade } | null>(null)
+  let formEl = $state<HTMLFormElement>()
+
+  function recordStep(plan: Investment, step: PlannedTrade): void {
+    form = blank(step.broker)
+    if (!knownBrokers.includes(step.broker)) {
+      form.broker = OTHER
+      form.otherBroker = step.broker
+    }
+    form.side = step.side
+    chooseSymbol(step.symbol)
+    if (step.name) form.name = step.name
+    if (step.isin) form.isin = step.isin
+    if (step.currency) form.currency = step.currency
+    if (step.price) form.price = String(Number(step.price))
+    if (step.units) {
+      form.by = 'units'
+      form.units = String(Number(step.units))
+    } else if (step.amount) {
+      form.by = 'amount'
+      form.amount = String(Number(step.amount))
+      form.whole = ''
+    }
+    fromPlan = { plan, step }
+    formEl?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
   async function record(): Promise<void> {
     if (!input) return
     busy = true
     recordError = ''
     try {
       recorded = (await app.recordTrade(input)) ?? null
+      if (recorded && fromPlan) {
+        const latest = app.snapshot?.plan.investments?.find((p) => p.id === fromPlan!.plan.id) ?? fromPlan.plan
+        await checkStep(latest, fromPlan.step.id, true, recorded.id)
+      }
+      fromPlan = null
       form = blank(form.broker)
     } catch (e) {
       recordError = e instanceof Error ? e.message : String(e)
@@ -176,8 +212,17 @@
   </div>
 {/if}
 
+<InvestmentPlans brokers={knownBrokers} onrecord={recordStep} />
+
+<h2 class="form-title">{t('trade.formTitle')}</h2>
+{#if fromPlan}
+  <div class="notice" role="status">
+    <span>{t('invest.recordingStep', { plan: fromPlan.plan.name })}</span>
+    <button class="link" onclick={() => ((fromPlan = null), (form = blank(form.broker)))}>{t('invest.cancel')}</button>
+  </div>
+{/if}
 <div class="layout">
-  <form class="card form" onsubmit={(e) => (e.preventDefault(), record())}>
+  <form class="card form" bind:this={formEl} onsubmit={(e) => (e.preventDefault(), record())}>
     <div class="field">
       <span id="side-label">{t('trade.side')}</span>
       <div role="radiogroup" aria-labelledby="side-label" class="segmented">
@@ -288,7 +333,7 @@
 
     <div class="actions">
       <button class="btn record" disabled={!o || busy}>{busy ? t('trade.recording') : t('trade.record')}</button>
-      <button type="button" class="btn ghost" onclick={() => (form = blank(form.broker))}>{t('trade.reset')}</button>
+      <button type="button" class="btn ghost" onclick={() => ((form = blank(form.broker)), (fromPlan = null))}>{t('trade.reset')}</button>
     </div>
     {#if recordError}<p class="error" role="alert">{recordError}</p>{/if}
   </form>
@@ -425,6 +470,10 @@
 {/if}
 
 <style>
+  .form-title {
+    margin: 8px 0 12px;
+    font-size: 18px;
+  }
   header {
     display: flex;
     flex-direction: column;

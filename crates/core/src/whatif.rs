@@ -607,6 +607,7 @@ mod tests {
                 monthly: Decimal::ZERO,
             }],
             what_if: moves,
+            investments: Vec::new(),
         }
     }
 

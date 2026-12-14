@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::bank::{self, BalanceInput, NewAccount};
 use crate::debt;
+use crate::investments;
 use crate::jurisdiction::JurisdictionPack;
 use crate::metal::{self, Metal, MetalInput, MetalPrice};
 use crate::plan::{self, Goal, Market, Plan, Profile, to_f64};
@@ -42,15 +43,19 @@ offer to record the money arriving at the broker with move_money (from one of th
 record_trade. Record every movement of money between accounts with move_money, never by changing balances, so the books \
 stay reconciled. Never guess a price or a rate: take it from the person's broker, or, when you can read the web, from a page \
 you have just read, recorded with update_prices and the page's address (say when a figure came only from a search summary). \
-To explain an entry or an \
+To plan an investment, preview \
+its trades and save the plan with save_investment; record each trade the person places with record_trade and the plan's \
+investment and step, so it is ticked off. To explain an entry or an \
 account, look it up with journal (by id, account, words or dates) and accounts; correct how an entry is filed with \
 reclassify_entry once the person agrees. You are not a \
 licensed adviser: explain trade-offs instead of giving orders, and answer in the person's language.";
 
-const WRITES: [&str; 20] = [
+const WRITES: [&str; 22] = [
     "record_trade",
     "update_prices",
     "reclassify_entry",
+    "save_investment",
+    "remove_investment",
     "move_money",
     "add_bank_account",
     "update_bank_balance",
@@ -92,6 +97,8 @@ fn trade_properties() -> Value {
         "commission": { "type": "string" },
         "fx_fee": { "type": "string", "description": "Currency conversion fee" },
         "venue": { "type": "string", "description": "Exchange code, e.g. XETR; decides tax treatment in some countries" },
+        "investment": { "type": "string", "description": "record_trade only: the investment plan this trade belongs to (with step), to tick it off" },
+        "step": { "type": "string", "description": "record_trade only: the plan's step id" },
         "date": { "type": "string", "description": "YYYY-MM-DD; default today" },
         "fx_rate": { "type": "string", "description": "Base currency for one unit of the trade currency; default latest known" }
     })
@@ -139,11 +146,12 @@ pub fn tools(writes: bool) -> Value {
                 "from": date, "to": date,
                 "limit": { "type": "integer", "description": "Default 30" }
             }), &[]) }),
+        json!({ "name": "investments", "description": "The person's investment plans (the app's Plan an investment screen): each with its name, why, whether it is done, and its trades in order, each ticked off once placed (with the journal entry that records it), plus the latest known price of each symbol.", "input_schema": schema(json!({}), &[]) }),
         json!({ "name": "accounts", "description": "The chart of accounts with each account's balance (the trial balance): base-currency balance, amounts per currency and units, plus which bank each Assets:Cash account belongs to. Debits and credits add up to zero.", "input_schema": schema(json!({}), &[]) }),
     ];
     if writes {
         list.extend([
-            json!({ "name": "record_trade", "description": "Records a purchase or sale in the books, exactly like the app's Plan a trade screen. Same fields as preview_trade; preview it first and record only what the person agreed to.", "input_schema": schema(trade_properties(), &["side", "broker", "symbol"]) }),
+            json!({ "name": "record_trade", "description": "Records a purchase or sale in the books, exactly like the app's Plan an investment screen. Same fields as preview_trade; preview it first and record only what the person agreed to. For a trade from an investment plan, give its investment and step to tick it off.", "input_schema": schema(trade_properties(), &["side", "broker", "symbol"]) }),
             json!({ "name": "move_money", "description": "Moves cash between the person's accounts, or brings it in from outside the books, or takes it out. Use it to put money at a broker before a purchase (preview_trade says how much is needed as `deposit`), e.g. from one of their bank accounts. Leave `from` out for new money from outside the books; give `to` as \"outside\" for money taken out. Also records a currency exchange (`received` and `received_currency`), within one account or on the way to another; what it cost against the known rate is booked as an FX cost. A broker the books do not know yet is opened by its first move: first check the names in portfolio (Interactive Brokers is usually IBKR there). Each move is one balanced journal entry, with any fee as an expense.", "input_schema": schema(json!({ "from": { "type": "string", "description": "A broker (e.g. IBKR) or bank account name; omit for new money from outside the books" }, "to": { "type": "string", "description": "A broker or bank account name, or \"outside\" to take money out" }, "amount": { "type": "string", "description": "In `currency`, positive" }, "currency": { "type": "string" }, "received": { "type": "string", "description": "For a currency exchange on the way: how much arrived" }, "received_currency": { "type": "string", "description": "The currency that arrived, e.g. EUR for GBP changed into EUR. `from` and `to` may then be the same account" }, "fee": { "type": "string", "description": "A transfer fee, if any" }, "fee_currency": { "type": "string", "description": "Default `currency`" }, "fee_from": { "type": "string", "description": "The account the fee came out of; default `from`" }, "date": date, "fx_rate": fx }), &["to", "amount", "currency"]) }),
             json!({ "name": "add_bank_account", "description": "Adds a bank account kept by hand with its balance; the money counts as cash.", "input_schema": schema(json!({ "name": { "type": "string" }, "currency": { "type": "string" }, "balance": { "type": "string" }, "date": date, "fx_rate": fx }), &["name", "currency", "balance"]) }),
             json!({ "name": "update_bank_balance", "description": "Sets a bank account's whole balance on a date; the books record the difference as money added or taken out.", "input_schema": schema(json!({ "account": { "type": "string", "description": "The account's name or id (see portfolio)" }, "balance": { "type": "string" }, "date": date, "fx_rate": fx }), &["account", "balance"]) }),
@@ -157,6 +165,28 @@ pub fn tools(writes: bool) -> Value {
                 "description": { "type": "string" },
                 "date": date
             }), &["id"]) }),
+            json!({ "name": "save_investment", "description": "Creates or changes an investment plan: a name, why (`note`), and its trades in the order to place them. Give `id` to change an existing plan (from investments); then leave out `steps` to keep them, or give them all (keep each step's id). Preview the trades first and save only what the person agreed to. Set `done` true when they are finished, false to reopen.", "input_schema": schema(json!({
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "note": { "type": "string" },
+                "done": { "type": "boolean" },
+                "steps": { "type": "array", "items": schema(json!({
+                    "id": { "type": "string" },
+                    "side": { "type": "string", "enum": ["buy", "sell"] },
+                    "broker": { "type": "string" },
+                    "symbol": { "type": "string" },
+                    "name": { "type": "string" },
+                    "isin": { "type": "string" },
+                    "units": { "type": "string" },
+                    "amount": { "type": "string", "description": "money to spend or raise, in `currency`" },
+                    "currency": { "type": "string" },
+                    "price": { "type": "string", "description": "the price expected when planning" },
+                    "when": date,
+                    "note": { "type": "string" },
+                    "checked": { "type": "boolean" }
+                }), &["side", "broker", "symbol"]) }
+            }), &[]) }),
+            json!({ "name": "remove_investment", "description": "Deletes an investment plan. Its recorded trades stay in the books.", "input_schema": schema(json!({ "id": { "type": "string" } }), &["id"]) }),
             json!({ "name": "update_prices", "description": "Updates the prices of holdings and exchange rates in one change, each read from a public page: give the page's address as `source` and the date the figure is for (a closing price's day, not today, when the market has not closed). Use the listing in the currency the person holds it in (e.g. a fund on Xetra in EUR). For a rate give `rate` (base currency for one unit of `currency`) or `per_base` (units of `currency` for one unit of the base currency, as the ECB quotes it).", "input_schema": schema(json!({
                 "prices": { "type": "array", "items": schema(json!({ "symbol": { "type": "string" }, "price": { "type": "string" }, "currency": { "type": "string" }, "date": date, "source": { "type": "string", "description": "the page's address" } }), &["symbol", "price", "currency", "date", "source"]) },
                 "rates": { "type": "array", "items": schema(json!({ "currency": { "type": "string" }, "rate": { "type": "string" }, "per_base": { "type": "string" }, "date": date, "source": { "type": "string", "description": "the page's address" } }), &["currency", "date", "source"]) }
@@ -201,6 +231,9 @@ pub fn call(v: &mut Vault, name: &str, args: &Value, env: &Env) -> Result<Value>
         "journal" => journal(v, args),
         "accounts" => Ok(accounts(v)),
         "reclassify_entry" => reclassify_entry(v, args),
+        "investments" => Ok(investments(v)),
+        "save_investment" => save_investment(v, args, env),
+        "remove_investment" => remove_investment(v, args),
         "record_trade" => record_trade(v, args, env),
         "move_money" => move_money(v, args, env),
         "add_bank_account" => add_bank_account(v, args, env),
@@ -416,8 +449,120 @@ fn preview_trade(v: &Vault, args: &Value, env: &Env) -> Result<Value> {
 
 fn record_trade(v: &mut Vault, args: &Value, env: &Env) -> Result<Value> {
     let input = trade_input(v, args, env, format!("assistant-{}", env.stamp))?;
+    // Check the plan's step before recording, so a wrong id records nothing.
+    let step = match (text(args, "investment"), text(args, "step")) {
+        (Some(p), Some(s)) => {
+            let mut probe = v.plan.investments.clone();
+            investments::check(&mut probe, p, s, None)?;
+            Some((p.to_owned(), s.to_owned()))
+        }
+        (None, None) => None,
+        _ => return Err(bad("give both investment and step, or neither")),
+    };
     let entry = trade::record(&mut v.ledger, &mut v.prices, &input)?;
-    Ok(json!({ "recorded": entry.description, "entry": entry }))
+    if let Some((p, s)) = &step {
+        investments::check(&mut v.plan.investments, p, s, Some(&entry.id))?;
+    }
+    Ok(json!({ "recorded": entry.description, "entry": entry, "checked": step.map(|(_, s)| s) }))
+}
+
+fn investments(v: &Vault) -> Value {
+    let plans: Vec<Value> = v
+        .plan
+        .investments
+        .iter()
+        .map(|p| {
+            let mut out = json!(p);
+            let steps: Vec<Value> = p
+                .steps
+                .iter()
+                .map(|s| {
+                    let mut step = json!(s);
+                    step["latest_price"] = json!(v.prices.latest(&s.symbol));
+                    step
+                })
+                .collect();
+            out["steps"] = json!(steps);
+            out
+        })
+        .collect();
+    json!({ "investments": plans })
+}
+
+fn read_step(item: &Value) -> Result<investments::Step> {
+    let side = match required(item, "side")?.to_lowercase().as_str() {
+        "buy" => trade::Side::Buy,
+        "sell" => trade::Side::Sell,
+        other => return Err(bad(format!("side must be buy or sell, not {other}"))),
+    };
+    Ok(investments::Step {
+        id: text(item, "id").unwrap_or_default().to_owned(),
+        side,
+        broker: required(item, "broker")?.to_owned(),
+        symbol: required(item, "symbol")?.to_owned(),
+        name: text(item, "name").map(str::to_owned),
+        isin: text(item, "isin").map(str::to_owned),
+        units: decimal(item, "units")?,
+        amount: decimal(item, "amount")?,
+        currency: text(item, "currency").map(|c| Currency::new(&c.to_uppercase())).transpose()?,
+        price: decimal(item, "price")?,
+        when: text(item, "when").map(|d| d.parse().map_err(|_| bad(format!("when is not YYYY-MM-DD: {d}")))).transpose()?,
+        note: text(item, "note").unwrap_or_default().to_owned(),
+        checked: item["checked"].as_bool().unwrap_or(false),
+        entry: text(item, "entry").map(str::to_owned),
+    })
+}
+
+fn save_investment(v: &mut Vault, args: &Value, env: &Env) -> Result<Value> {
+    let old = text(args, "id")
+        .map(|id| v.plan.investments.iter().find(|p| p.id == id).cloned().ok_or_else(|| bad(format!("no investment plan {id}"))))
+        .transpose()?;
+    let given = match args.get("steps").and_then(Value::as_array) {
+        Some(items) => items.iter().map(read_step).collect::<Result<Vec<_>>>()?,
+        None => old.as_ref().map(|p| p.steps.clone()).unwrap_or_default(),
+    };
+    // A step given back with its id keeps the journal entry that records it.
+    let steps = given
+        .into_iter()
+        .map(|mut s| {
+            if s.entry.is_none()
+                && let Some(prev) = old.as_ref().and_then(|p| p.steps.iter().find(|x| x.id == s.id))
+                && prev.entry.is_some()
+            {
+                s.entry = prev.entry.clone();
+            }
+            s
+        })
+        .collect();
+    let done = match args.get("done").and_then(Value::as_bool) {
+        Some(true) => old.as_ref().and_then(|p| p.done).or(Some(env.today)),
+        Some(false) => None,
+        None => old.as_ref().and_then(|p| p.done),
+    };
+    // Given (even empty) replaces; left out keeps.
+    let keep = |key: &str, was: Option<&String>| args.get(key).and_then(Value::as_str).map(|t| t.trim().to_owned()).or_else(|| was.cloned()).unwrap_or_default();
+    let plan = investments::Investment {
+        id: old.as_ref().map(|p| p.id.clone()).unwrap_or_else(|| format!("inv-{}", env.stamp)),
+        name: keep("name", old.as_ref().map(|p| &p.name)),
+        note: keep("note", old.as_ref().map(|p| &p.note)),
+        created: old.as_ref().map(|p| p.created).unwrap_or(env.today),
+        done,
+        steps,
+    };
+    let entries: Vec<&str> = v.ledger.entries.iter().map(|e| e.id.as_str()).collect();
+    let plan = investments::tidy(plan, &entries)?;
+    investments::save(&mut v.plan.investments, plan.clone());
+    Ok(json!({ "saved": plan }))
+}
+
+fn remove_investment(v: &mut Vault, args: &Value) -> Result<Value> {
+    let id = required(args, "id")?;
+    let before = v.plan.investments.len();
+    v.plan.investments.retain(|p| p.id != id);
+    if v.plan.investments.len() == before {
+        return Err(bad(format!("no investment plan {id}")));
+    }
+    Ok(json!({ "removed": id }))
 }
 
 const TRANSFER_FEES: &str = "Expenses:Fees:Transfer";
@@ -1052,9 +1197,9 @@ mod tests {
     fn every_tool_is_listed_and_reads_are_separate() {
         let all = tools(true);
         let names: Vec<&str> = all.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 30);
+        assert_eq!(names.len(), 33);
         assert!(WRITES.iter().all(|w| names.contains(w)));
-        assert_eq!(tools(false).as_array().unwrap().len(), 10);
+        assert_eq!(tools(false).as_array().unwrap().len(), 11);
     }
 
     #[test]
@@ -1132,6 +1277,57 @@ mod tests {
             assert!(call(&mut v, "reclassify_entry", &args, &env("bad")).is_err(), "{args}");
         }
         assert_eq!(v, before);
+    }
+
+    #[test]
+    fn an_investment_is_planned_placed_step_by_step_and_finished() {
+        let mut v = example();
+        assert!(!v.plan.investments.is_empty(), "the example has a plan");
+        v.plan.investments.clear();
+        let out = call(
+            &mut v,
+            "save_investment",
+            &json!({ "name": "Invest the GBP", "note": "Two funds", "steps": [
+                { "side": "buy", "broker": "IBKR", "symbol": "vwce", "amount": "500", "currency": "EUR" },
+                { "side": "buy", "broker": "IBKR", "symbol": "VWCE", "units": "2", "when": "2026-11-01" }
+            ] }),
+            &env("p1"),
+        )
+        .unwrap();
+        let id = out["saved"]["id"].as_str().unwrap().to_owned();
+        assert_eq!(id, "inv-p1");
+        let step = out["saved"]["steps"][0]["id"].as_str().unwrap().to_owned();
+
+        // Recording the trade ticks off its step with the entry.
+        let rec = call(&mut v, "record_trade", &json!({ "side": "buy", "broker": "IBKR", "symbol": "VWCE", "units": "3", "investment": id, "step": step }), &env("t")).unwrap();
+        let entry = rec["entry"]["id"].as_str().unwrap().to_owned();
+        let plan = &v.plan.investments[0];
+        assert!(plan.steps[0].checked && plan.steps[0].entry.as_deref() == Some(entry.as_str()));
+        assert!(!plan.steps[1].checked);
+        let before = v.ledger.entries.len();
+        assert!(call(&mut v, "record_trade", &json!({ "side": "buy", "broker": "IBKR", "symbol": "VWCE", "units": "1", "investment": id, "step": "nope" }), &env("t2")).is_err());
+        assert_eq!(v.ledger.entries.len(), before, "a wrong step records nothing");
+
+        // Edited freely: the steps given back keep their entry; done and reopened.
+        let mut steps = json!(v.plan.investments[0].steps);
+        steps[1]["units"] = json!("4");
+        for s in steps.as_array_mut().unwrap() {
+            s.as_object_mut().unwrap().remove("entry");
+        }
+        call(&mut v, "save_investment", &json!({ "id": id, "steps": steps, "done": true }), &env("p2")).unwrap();
+        let plan = &v.plan.investments[0];
+        assert_eq!(plan.name, "Invest the GBP", "what is left out stays");
+        assert_eq!(plan.steps[0].entry.as_deref(), Some(entry.as_str()));
+        assert_eq!(plan.steps[1].units, Some(Decimal::from(4)));
+        assert_eq!(plan.done, Some(env("x").today));
+        call(&mut v, "save_investment", &json!({ "id": id, "done": false }), &env("p3")).unwrap();
+        assert_eq!(v.plan.investments[0].done, None);
+
+        let listed = call(&mut v, "investments", &json!({}), &env("r")).unwrap();
+        assert!(!listed["investments"][0]["steps"][0]["latest_price"].is_null());
+        call(&mut v, "remove_investment", &json!({ "id": id }), &env("rm")).unwrap();
+        assert!(v.plan.investments.is_empty());
+        assert!(v.ledger.entries.iter().any(|e| e.id == entry), "its trades stay in the books");
     }
 
     #[test]

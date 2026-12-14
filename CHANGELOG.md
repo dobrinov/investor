@@ -3,6 +3,13 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.12.0 — 2026-12-14
+
+- "Plan a trade" is now "Plan an investment". An investment plan is a series of trades: tick each one off as you place it, and mark the plan done when you finish. You can change anything at any time: names, the reason, trades, amounts, prices and dates.
+- Record a trade straight from a plan: the form fills in from the plan, and the trade is ticked off with its journal entry once recorded.
+- Your CFO plans investments with you and saves them as plans you approve. When you tell it you placed a trade, it records it and ticks it off in the plan.
+- Click a symbol such as VUAA to see quick details: its name and ISIN, what you hold and its gain, its last price and where that price came from. Links open justETF or a web search, and you can ask your CFO about it.
+
 ## 0.11.0 — 2026-12-14
 
 - Ask your CFO about your books: what an entry is, where it came from, or what went in and out of an account. Every entry and account in the general ledger has an "Ask your CFO" button.

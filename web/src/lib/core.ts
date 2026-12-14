@@ -115,10 +115,44 @@ export interface Move {
   asset: { real_return: Decimal; volatility: Decimal } | null
 }
 
+/** One planned trade of an investment plan. */
+export interface PlannedTrade {
+  id: string
+  side: 'buy' | 'sell'
+  broker: string
+  symbol: string
+  name?: string | null
+  isin?: string | null
+  units?: Decimal | null
+  amount?: Decimal | null
+  currency?: string | null
+  /** The price expected when planning. */
+  price?: Decimal | null
+  /** YYYY-MM-DD it is meant to happen. */
+  when?: string | null
+  note?: string
+  /** Placed, ticked off. */
+  checked?: boolean
+  /** The journal entry that records it. */
+  entry?: string | null
+}
+
+/** What the person means to buy or sell, as a series of trades. */
+export interface Investment {
+  id: string
+  name: string
+  note?: string
+  created: string
+  /** When it was marked done. */
+  done?: string | null
+  steps: PlannedTrade[]
+}
+
 export interface Plan {
   profile?: Profile | null
   goals: Goal[]
   what_if?: Move[]
+  investments?: Investment[]
 }
 
 export interface Band {
@@ -207,6 +241,8 @@ export interface Quote {
   date: string
   price: Money
   source: QuoteSource
+  /** The page a looked-up price was read from. */
+  url?: string | null
 }
 
 export interface FxQuote {

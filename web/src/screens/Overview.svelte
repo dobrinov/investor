@@ -5,6 +5,7 @@
   import PhysicalMetals from '../components/PhysicalMetals.svelte'
   import PrivateHoldings from '../components/PrivateHoldings.svelte'
   import RowMenu from '../components/RowMenu.svelte'
+  import Ticker from '../components/Ticker.svelte'
   import { tick } from 'svelte'
   import type { Valuation } from '../lib/core'
   import { date, money, rate as formatRate, units } from '../lib/format'
@@ -265,7 +266,7 @@
           {#each shown as v (v.broker + v.symbol)}
             {@const key = `${v.broker}:${v.symbol}`}
             <tr>
-              <td><strong class="num">{v.symbol}</strong><span class="muted sub-line">{[names.get(v.symbol)?.name, v.broker].filter(Boolean).join(' · ')}</span></td>
+              <td><strong class="num">{#if v.broker === 'PHYSICAL'}{v.symbol}{:else}<Ticker symbol={v.symbol} />{/if}</strong><span class="muted sub-line">{[names.get(v.symbol)?.name, v.broker].filter(Boolean).join(' · ')}</span></td>
               <td class="right num">{units(v.units)}</td>
               <td class="right num">{money(v.cost)}</td>
               <td>

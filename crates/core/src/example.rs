@@ -123,28 +123,29 @@ impl Book {
 }
 
 /// The example's own names in `language`: savings account, startup stake,
-/// its condition, where it was paid from, a gold bar, the two goals and a car loan.
-fn words(language: &str) -> [&'static str; 8] {
+/// its condition, where it was paid from, a gold bar, the two goals, a car loan
+/// and an investment plan.
+fn words(language: &str) -> [&'static str; 9] {
     match language {
-        "bg" => ["Спестовна сметка", "Дял в стартъп (ангелски кръг)", "При продажба на компанията", "Банка", "Кюлче", "Авариен фонд", "Първоначална вноска за жилище", "Кредит за кола"],
-        "de" => ["Sparkonto", "Startup-Beteiligung (Angel-Runde)", "Beim Verkauf des Unternehmens", "Bank", "Barren", "Notgroschen", "Eigenkapital fürs Eigenheim", "Autokredit"],
-        "el" => ["Λογαριασμός ταμιευτηρίου", "Μερίδιο σε startup (angel γύρος)", "Όταν πουληθεί η εταιρεία", "Τράπεζα", "Ράβδος", "Ταμείο έκτακτης ανάγκης", "Προκαταβολή για σπίτι", "Δάνειο αυτοκινήτου"],
-        "es" => ["Cuenta de ahorro", "Participación en startup (ronda ángel)", "Cuando se venda la empresa", "Banco", "Lingote", "Fondo de emergencia", "Entrada para la casa", "Préstamo del coche"],
-        "fr" => ["Livret d’épargne", "Part de startup (tour business angels)", "À la vente de l’entreprise", "Banque", "Lingot", "Épargne de précaution", "Apport pour la maison", "Crédit auto"],
-        "it" => ["Conto deposito", "Quota in startup (round angel)", "Alla vendita della società", "Banca", "Lingotto", "Fondo di emergenza", "Anticipo per la casa", "Prestito auto"],
-        "nl" => ["Spaarrekening", "Belang in start-up (angelronde)", "Bij verkoop van het bedrijf", "Bank", "Baar", "Buffer", "Eigen inbreng voor een huis", "Autolening"],
-        "pl" => ["Konto oszczędnościowe", "Udział w startupie (runda anielska)", "Przy sprzedaży firmy", "Bank", "Sztabka", "Fundusz awaryjny", "Wkład własny na mieszkanie", "Kredyt samochodowy"],
-        "pt" => ["Conta poupança", "Participação em startup (ronda angel)", "Quando a empresa for vendida", "Banco", "Barra", "Fundo de emergência", "Entrada para a casa", "Crédito automóvel"],
-        "ro" => ["Cont de economii", "Participație la startup (rundă angel)", "La vânzarea companiei", "Bancă", "Lingou", "Fond de urgență", "Avans pentru casă", "Credit auto"],
-        "uk" => ["Ощадний рахунок", "Частка в стартапі (ангельський раунд)", "Під час продажу компанії", "Банк", "Злиток", "Резервний фонд", "Перший внесок за житло", "Автокредит"],
-        _ => ["Savings account", "Startup stake (angel round)", "When the company is sold", "Bank", "Bar", "Emergency fund", "House deposit", "Car loan"],
+        "bg" => ["Спестовна сметка", "Дял в стартъп (ангелски кръг)", "При продажба на компанията", "Банка", "Кюлче", "Авариен фонд", "Първоначална вноска за жилище", "Кредит за кола", "Инвестиране на годишния бонус"],
+        "de" => ["Sparkonto", "Startup-Beteiligung (Angel-Runde)", "Beim Verkauf des Unternehmens", "Bank", "Barren", "Notgroschen", "Eigenkapital fürs Eigenheim", "Autokredit", "Den Jahresbonus anlegen"],
+        "el" => ["Λογαριασμός ταμιευτηρίου", "Μερίδιο σε startup (angel γύρος)", "Όταν πουληθεί η εταιρεία", "Τράπεζα", "Ράβδος", "Ταμείο έκτακτης ανάγκης", "Προκαταβολή για σπίτι", "Δάνειο αυτοκινήτου", "Επένδυση του ετήσιου μπόνους"],
+        "es" => ["Cuenta de ahorro", "Participación en startup (ronda ángel)", "Cuando se venda la empresa", "Banco", "Lingote", "Fondo de emergencia", "Entrada para la casa", "Préstamo del coche", "Invertir el bonus anual"],
+        "fr" => ["Livret d’épargne", "Part de startup (tour business angels)", "À la vente de l’entreprise", "Banque", "Lingot", "Épargne de précaution", "Apport pour la maison", "Crédit auto", "Investir la prime de fin d’année"],
+        "it" => ["Conto deposito", "Quota in startup (round angel)", "Alla vendita della società", "Banca", "Lingotto", "Fondo di emergenza", "Anticipo per la casa", "Prestito auto", "Investire il bonus annuale"],
+        "nl" => ["Spaarrekening", "Belang in start-up (angelronde)", "Bij verkoop van het bedrijf", "Bank", "Baar", "Buffer", "Eigen inbreng voor een huis", "Autolening", "De jaarbonus beleggen"],
+        "pl" => ["Konto oszczędnościowe", "Udział w startupie (runda anielska)", "Przy sprzedaży firmy", "Bank", "Sztabka", "Fundusz awaryjny", "Wkład własny na mieszkanie", "Kredyt samochodowy", "Inwestycja rocznej premii"],
+        "pt" => ["Conta poupança", "Participação em startup (ronda angel)", "Quando a empresa for vendida", "Banco", "Barra", "Fundo de emergência", "Entrada para a casa", "Crédito automóvel", "Investir o bónus anual"],
+        "ro" => ["Cont de economii", "Participație la startup (rundă angel)", "La vânzarea companiei", "Bancă", "Lingou", "Fond de urgență", "Avans pentru casă", "Credit auto", "Investirea bonusului anual"],
+        "uk" => ["Ощадний рахунок", "Частка в стартапі (ангельський раунд)", "Під час продажу компанії", "Банк", "Злиток", "Резервний фонд", "Перший внесок за житло", "Автокредит", "Інвестувати річну премію"],
+        _ => ["Savings account", "Startup stake (angel round)", "When the company is sold", "Bank", "Bar", "Emergency fund", "House deposit", "Car loan", "Invest the year-end bonus"],
     }
 }
 
 /// A complete example book as of `today`, in `language`.
 pub fn vault(today: NaiveDate, language: &str) -> Result<Vault> {
     let settings = Settings { base_currency: cur("EUR"), language: language.into(), tax_residency: "BG".into() };
-    let [savings, stake, condition, bank, bar, emergency, house, car] = words(language);
+    let [savings, stake, condition, bank, bar, emergency, house, car, bonus] = words(language);
     let mut b = Book { vault: Vault::new(settings), today, next: 0 };
     use Side::{Buy, Sell};
 
@@ -262,6 +263,32 @@ pub fn vault(today: NaiveDate, language: &str) -> Result<Vault> {
             Goal { id: "example-house".into(), name: house.into(), kind: GoalKind::Savings, target: d("40000"), year: Some(today.year() + 4), monthly: d("500") },
         ],
         what_if: vec![],
+        investments: vec![crate::investments::Investment {
+            id: "example-bonus".into(),
+            name: bonus.into(),
+            note: String::new(),
+            created: today - chrono::Days::new(10),
+            done: None,
+            steps: [("example-bonus-1", "1000", true), ("example-bonus-2", "1000", false)]
+                .into_iter()
+                .map(|(id, amount, checked)| crate::investments::Step {
+                    id: id.into(),
+                    side: crate::trade::Side::Buy,
+                    broker: "IBKR".into(),
+                    symbol: "VWCE".into(),
+                    name: None,
+                    isin: None,
+                    units: None,
+                    amount: Some(d(amount)),
+                    currency: Some(cur("EUR")),
+                    price: None,
+                    when: None,
+                    note: String::new(),
+                    checked,
+                    entry: None,
+                })
+                .collect(),
+        }],
     };
     Ok(b.vault)
 }

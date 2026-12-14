@@ -97,6 +97,7 @@ fn english(code: &str) -> &'static str {
         "fx.missing" => "enter the exchange rate: how many {base} for one {currency}",
         "fx.notPositive" => "the exchange rate must be more than zero",
         "bank.unknown" => "there is no bank account {id}",
+        "investment.invalid" => "{detail}",
         "bank.exists" => "there is already a bank account called {id}",
         "bank.brokerClash" => "{id} is already the name of a broker in your books; choose another name",
         "bank.negative" => "the balance cannot be negative",

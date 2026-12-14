@@ -19,6 +19,9 @@ pub struct Plan {
     /// Moves being tried out on the Projections screen.
     #[serde(default)]
     pub what_if: Vec<crate::whatif::Move>,
+    /// Investments being planned and placed, trade by trade.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub investments: Vec<crate::investments::Investment>,
 }
 
 /// Everything is optional: each missing value only switches off what needs it.
@@ -396,6 +399,7 @@ mod tests {
                 retirement_spending: Some(Decimal::from(1_600)),
             }),
             what_if: Vec::new(),
+            investments: Vec::new(),
             goals: vec![
                 Goal { id: "house".into(), name: "House".into(), kind: GoalKind::Savings, target: Decimal::from(40_000), year: Some(2030), monthly: Decimal::from(400) },
                 Goal { id: "buffer".into(), name: "Buffer".into(), kind: GoalKind::EmergencyFund, target: Decimal::from(3), year: None, monthly: Decimal::ZERO },

@@ -42,5 +42,10 @@ Use `preview_trade` from the `investor` tools; it records nothing. Only
 - Once they say they placed it, offer to record it: call `record_trade` with
   exactly the fields of the preview they agreed to (and the price and fees
   they actually got). Then say what was recorded. If the server is
-  read-only, they record it in the app's Plan a trade screen instead.
+  read-only, they record it in the app's Plan an investment screen instead.
+- An investment made of several trades (e.g. split over two funds or over
+  months) is a plan: save it with `save_investment` once they agree, so it
+  shows on the Plan an investment screen. When they place one of its
+  trades, pass the plan's `investment` and `step` ids to `record_trade` so
+  it is ticked off, and offer `save_investment` with `done` once all are.
 - Write in the person's language. Not financial advice; say so once.

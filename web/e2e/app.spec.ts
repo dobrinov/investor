@@ -421,3 +421,79 @@ test('you can ask your CFO about a journal entry, and it corrects how it is file
   await page.getByPlaceholder(/filter|search/i).fill(id)
   await expect(page.getByText('Fee 2 EUR')).toBeVisible()
 })
+
+test('you plan an investment as several trades, record them, tick them off and finish the plan', async ({ page }) => {
+  await page.goto('/app/#example')
+  await page.locator('aside nav').getByRole('button', { name: 'Plan an investment' }).click()
+  const bonus = page.getByRole('article', { name: 'Invest the year-end bonus' })
+  await expect(bonus.getByText('1 of 2 placed')).toBeVisible()
+
+  // Recording the open trade fills the form from the plan and ticks it off.
+  await bonus.getByRole('button', { name: 'Record', exact: true }).last().click()
+  await expect(page.getByText('Recording a trade from “Invest the year-end bonus”')).toBeVisible()
+  await page.getByRole('button', { name: 'Record trade' }).first().click()
+  await expect(bonus.getByText('2 of 2 placed')).toBeVisible()
+  await expect(bonus.getByRole('button', { name: /Recorded as JE-/ })).toBeVisible()
+
+  await bonus.getByRole('button', { name: 'Mark as done' }).click()
+  await expect(page.getByText('Done (1)')).toBeVisible()
+
+  // A plan of your own, changed later.
+  await page.getByRole('button', { name: 'New plan' }).click()
+  const editor = page.locator('form.plan.editing')
+  await editor.getByLabel('Name').fill('Start with two funds')
+  await editor.getByLabel('Why').fill('Split the savings')
+  await editor.getByLabel('Symbol').fill('VWCE')
+  await editor.getByLabel('Amount').fill('300')
+  await editor.getByRole('button', { name: 'Add a trade' }).click()
+  await editor.getByLabel('Symbol').nth(1).fill('vuaa')
+  await editor.getByLabel('Units').nth(1).fill('2')
+  await editor.getByRole('button', { name: 'Save' }).click()
+  const own = page.getByRole('article', { name: 'Start with two funds' })
+  await expect(own.getByText('0 of 2 placed')).toBeVisible()
+  await expect(own.getByText('Split the savings')).toBeVisible()
+  await own.getByRole('checkbox', { name: 'Placed: VUAA' }).check()
+  await expect(own.getByText('1 of 2 placed')).toBeVisible()
+  await own.getByRole('button', { name: 'Edit' }).click()
+  await editor.getByLabel('Name').fill('Two funds, slowly')
+  await editor.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('article', { name: 'Two funds, slowly' }).getByText('1 of 2 placed')).toBeVisible()
+
+  // A symbol opens quick details.
+  await page.getByRole('article', { name: 'Two funds, slowly' }).getByRole('button', { name: 'VWCE' }).click()
+  const pop = page.getByRole('dialog', { name: 'VWCE' })
+  await expect(pop.getByText(/units at IBKR/)).toBeVisible()
+  await expect(pop.getByRole('button', { name: /Details on justETF/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(pop).toHaveCount(0)
+})
+
+test('your CFO plans an investment and saves it once you approve', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args: { system: string; prompt: string }) => {
+        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
+        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
+        if (cmd === 'model_request') return { status: 404, body: '' }
+        if (cmd === 'claude_code_ask') {
+          if (args.prompt.includes('Result of save_investment')) return 'Saved your plan.'
+          const plan = { name: 'Monthly ETF buys', note: 'Spread over two months', steps: [{ side: 'buy', broker: 'IBKR', symbol: 'VWCE', amount: '500', currency: 'EUR', when: '2027-01-05' }, { side: 'buy', broker: 'IBKR', symbol: 'VWCE', amount: '500', currency: 'EUR', when: '2027-02-05' }] }
+          return `Here is a plan.\n\n\`\`\`tool\n${JSON.stringify({ name: 'save_investment', args: plan })}\n\`\`\``
+        }
+        return null
+      },
+    }
+  })
+  await page.goto('/app/#example')
+  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
+  await page.getByRole('button', { name: 'Find models on this computer' }).click()
+  await page.getByRole('button', { name: /Use Claude Code/ }).click()
+  await page.locator('aside nav').getByRole('button', { name: 'Plan an investment' }).click()
+  await page.getByRole('button', { name: 'Ask your CFO to plan' }).click()
+  await expect(page.getByText('Here is a plan.')).toBeVisible()
+  await page.getByRole('button', { name: 'Approve' }).click()
+  await expect(page.getByText('Saved your plan.')).toBeVisible()
+  await page.locator('aside nav').getByRole('button', { name: 'Plan an investment' }).click()
+  await expect(page.getByRole('article', { name: 'Monthly ETF buys' }).getByText('0 of 2 placed')).toBeVisible()
+})

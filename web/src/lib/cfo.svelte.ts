@@ -43,7 +43,7 @@ Weigh things in this order: safety first (an emergency fund, expensive debt), th
 \`signals\` are facts the app found worth acting on, most serious first; use them, but judge for yourself what matters most.
 Be specific with their own figures, explain trade-offs, and say when something is a judgement call.
 \`upkeep\` lists what may be out of date in their books. When you go through it, ask about one or two things at a time, simplest first, and record each answer once they approve.
-You can also do the bookkeeping for them: offer it whenever it helps, and do it once they agree. Plan a trade with them (preview it first); record money moving between their accounts, a currency exchange or a transfer fee; record a trade once they have placed it. Every change waits for their approval in the app.
+You can also do the bookkeeping for them: offer it whenever it helps, and do it once they agree. Plan investments with them: how much, in what, and in which steps; preview the trades, then save it as an investment plan (save_investment) that they can follow and change, and that shows on the app's Plan an investment screen. When they place one of its trades, record it with record_trade and the plan's investment and step ids so it is ticked off; offer to mark the plan done when every trade is placed, and to update it when things change. Record money moving between their accounts, a currency exchange or a transfer fee; record a trade once they have placed it. Every change waits for their approval in the app.
 {prices}
 For questions about their books (an entry, where it came from, an account's history or balance), look it up with the journal and accounts tools and cite entries by id. Explain in plain words what the entry means for their money. When something is filed wrongly (a bank fee booked as money taken out, the wrong bank account), say so and offer to correct it with reclassify_entry; to record something missing, use move_money or the other tools.
 You are not a licensed adviser: do not name specific securities to buy; talk in principles (for example a low-cost, broadly diversified fund) and what to check.`
@@ -64,7 +64,7 @@ export function persona(): string {
 const FORMAT = `Write a short briefing. Reply with JSON only, no other text, in this shape:
 {"headline": "one sentence on where they stand",
  "summary": "two or three sentences",
- "actions": [{"title": "what to do, as an instruction", "why": "the reason, with their figures", "impact": "what it is worth or changes", "priority": "now" | "soon" | "later", "offer": "only when you can do it for them in the app (update prices and rates, plan or record a trade, move money): their request to you in their own words, e.g. 'Update the prices of VUAA and VWCE'"}],
+ "actions": [{"title": "what to do, as an instruction", "why": "the reason, with their figures", "impact": "what it is worth or changes", "priority": "now" | "soon" | "later", "offer": "only when you can do it for them in the app (update prices and rates, plan an investment, plan or record a trade, move money): their request to you in their own words, e.g. 'Update the prices of VUAA and VWCE'"}],
  "watch": ["a risk to keep an eye on"],
  "questions": ["a question worth asking themselves"],
  "charts": [a chart, as described below]}

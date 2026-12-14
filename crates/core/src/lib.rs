@@ -9,6 +9,7 @@ pub mod bank;
 pub mod example;
 mod error;
 pub mod import;
+pub mod investments;
 pub mod cfo;
 pub mod debt;
 pub mod declaration;
