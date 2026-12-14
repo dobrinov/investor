@@ -3,6 +3,11 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.16.0 — 2026-12-14
+
+- Your CFO can propose two to four investment plans side by side. Each is simulated against doing nothing with the same 1,000 market futures: a chart of what each plan adds, the expected value, the range from a bad to a good case, and what a bad first year would cost. Adjust a plan's trades (or split it into monthly parts) and the figures update; choose one and it is saved in your investment plans.
+- Links in your CFO's answers are clickable and open in your browser.
+
 ## 0.15.0 — 2026-12-14
 
 - Cash in other currencies counts at today's rate in net worth, in your CFO's figures and in the simulations. The Overview shows the currency effect on cash separately, so a currency gain is not mixed up with an investment gain. Without a rate, cash counts as booked. Private holdings still count at what you paid until you give them an estimate.

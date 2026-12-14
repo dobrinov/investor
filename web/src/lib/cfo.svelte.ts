@@ -5,6 +5,7 @@
 import { canLookUp, complete, Conversation, loadSettings, type ModelSettings } from './assistant.svelte'
 import { CHART_GUIDE, figure, type Figure } from './figure'
 import { QUESTIONS_GUIDE } from './markdown'
+import { OPTIONS_GUIDE } from './options'
 import { i18n } from './i18n.svelte'
 import { app } from './state.svelte'
 
@@ -89,7 +90,7 @@ function role(): string {
 
 /** The CFO's role and the picture, for the system prompt of a conversation. */
 export function persona(): string {
-  return `${role()}\n\n${QUESTIONS_GUIDE}\n\n${CHART_GUIDE}\nTo draw one in an answer, put its JSON alone in a fenced block: \`\`\`chart, then the JSON, then \`\`\`.\n\nTheir financial picture now (the financial_picture tool's result):\n${picture()}`
+  return `${role()}\n\n${QUESTIONS_GUIDE}\n\n${OPTIONS_GUIDE}\n\n${CHART_GUIDE}\nTo draw one in an answer, put its JSON alone in a fenced block: \`\`\`chart, then the JSON, then \`\`\`.\n\nTheir financial picture now (the financial_picture tool's result):\n${picture()}`
 }
 
 const FORMAT = `Write a short briefing. Reply with JSON only, no other text, in this shape:

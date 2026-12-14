@@ -2,6 +2,7 @@
 // (inside its briefing, or as a ```chart fence in an answer) and the app
 // checks it and draws it. Any model can do this: no tools are needed.
 import { questions, type Question } from './markdown'
+import { options, type Options } from './options'
 
 export interface Item {
   label: string
@@ -74,18 +75,21 @@ export function figure(raw: unknown): Figure | null {
   return null
 }
 
-export type Part = { kind: 'text'; text: string } | { kind: 'chart'; figure: Figure } | { kind: 'questions'; questions: Question[] }
+export type Part = { kind: 'text'; text: string } | { kind: 'chart'; figure: Figure } | { kind: 'questions'; questions: Question[] } | { kind: 'options'; options: Options }
 
 /** Splits an answer into text and the ```chart blocks in it. A block that is not a chart stays text. */
 export function parts(text: string): Part[] {
   const out: Part[] = []
-  const fence = /```(chart|json|questions)?[ \t]*\n([\s\S]*?)```/g
+  const fence = /```(chart|json|questions|options)?[ \t]*\n([\s\S]*?)```/g
   let at = 0
   for (const m of text.matchAll(fence)) {
     let part: Part | null = null
     if (m[1] === 'questions') {
       const qs = questions(m[2])
       if (qs) part = { kind: 'questions', questions: qs }
+    } else if (m[1] === 'options') {
+      const o = options(m[2])
+      if (o) part = { kind: 'options', options: o }
     } else {
       try {
         const f = figure(JSON.parse(m[2]))

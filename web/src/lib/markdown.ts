@@ -1,10 +1,16 @@
 // The little Markdown a model writes, as safe HTML: bold, bullets, headings
-// and tables. Everything is escaped first; output keeps its line breaks for
+// tables and links. Everything is escaped first; output keeps its line breaks for
 // `white-space: pre-wrap`, except inside tables.
 
 const escape = (text: string) => text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
-const inline = (text: string) => text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>')
+// Web links only, as [text](https://…) or a bare address; the app opens
+// them in the browser. Trailing punctuation stays outside the link.
+const LINK = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]*[^\s<.,;:!?)\]])/g
+const anchor = (href: string, label: string) => `<a href="${href}" class="md-link" target="_blank" rel="noopener noreferrer">${label}</a>`
+const links = (text: string) => text.replace(LINK, (_, label: string | undefined, href: string | undefined, bare: string | undefined) => (bare ? anchor(bare, bare) : anchor(href!, label!)))
+
+const inline = (text: string) => links(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>')
 
 const cells = (line: string) =>
   line

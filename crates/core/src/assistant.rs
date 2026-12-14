@@ -131,7 +131,8 @@ pub fn tools(writes: bool) -> Value {
                 "market": market,
                 "moves": { "type": "array", "items": { "type": "object", "properties": move_properties, "required": ["kind", "amount"] }, "description": "Moves to try on top of the plan" },
                 "include_saved_moves": { "type": "boolean", "description": "Also apply the moves saved in the file (switched on). Default false" },
-                "spend_goals": { "type": "boolean", "description": "Take savings goals out in their year. Default true" }
+                "spend_goals": { "type": "boolean", "description": "Take savings goals out in their year. Default true" },
+                "yearly": { "type": "boolean", "description": "Every year in by_year instead of every fifth. Default false" }
             }), &[])
         }),
         json!({ "name": "preview_trade", "description": "What a purchase or sale would change, without recording it: cash at the broker, fees, FIFO gain and tax treatment for a sale, holdings before and after, and all money in 20 years with and without it. Give either units or amount.", "input_schema": schema(trade_properties(), &["side", "broker", "symbol"]) }),
@@ -359,11 +360,12 @@ fn project(v: &Vault, args: &Value, env: &Env) -> Result<Value> {
         paths: 1000,
     };
     let r = whatif::what_if(&input, &plan);
+    let yearly = args["yearly"].as_bool().unwrap_or(false);
     let every_five = |bands: &[Band]| -> Vec<Value> {
         let last = bands.len() - 1;
         bands
             .iter()
-            .filter(|b| b.year % 5 == 0 || b.year as usize == last)
+            .filter(|b| yearly || b.year % 5 == 0 || b.year as usize == last)
             .map(|b| json!({ "year": now.year + b.year as i32, "bad_case_p10": round(b.p10), "middle_p50": round(b.p50), "good_case_p90": round(b.p90), "new_money_put_in": round(b.put_in) }))
             .collect()
     };

@@ -314,3 +314,10 @@ th.right {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+.md-link {
+  color: var(--accent-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}

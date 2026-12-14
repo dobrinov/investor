@@ -8,6 +8,7 @@
   import { parts } from '../lib/figure'
   import Figure from '../components/Figure.svelte'
   import Questions from '../components/Questions.svelte'
+  import PlanOptions from '../components/PlanOptions.svelte'
   import { markdown } from '../lib/markdown'
   import ChangeArgs from '../components/ChangeArgs.svelte'
   import { t, translates } from '../lib/i18n.svelte'
@@ -215,7 +216,7 @@
             {@const shown = parts(bubble.text)}
             <div class="bubble assistant" class:wide={shown.some((p) => p.kind !== 'text') || hasTable(bubble.text)}>
               {#each shown as part, j (j)}
-                {#if part.kind === 'chart'}<Figure figure={part.figure} />{:else if part.kind === 'questions'}<Questions questions={part.questions} waiting={cfo.conversation.busy} onsend={(text) => ask(text)} />{:else}<div class="answer">{@html render(part.text)}</div>{/if}
+                {#if part.kind === 'chart'}<Figure figure={part.figure} />{:else if part.kind === 'questions'}<Questions questions={part.questions} waiting={cfo.conversation.busy} onsend={(text) => ask(text)} />{:else if part.kind === 'options'}<PlanOptions block={part.options} onchosen={(text) => ask(text)} />{:else}<div class="answer">{@html render(part.text)}</div>{/if}
               {/each}
             </div>
           {:else if bubble.kind === 'read'}

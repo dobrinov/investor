@@ -585,3 +585,74 @@ test('answers sent while your CFO is still working wait and go out when it finis
   expect(asked[0].system).toContain('suitability check')
   expect(asked.at(-1)!.prompt).toContain('→ Retirement')
 })
+
+test('your CFO proposes plans you compare, adjust and choose, with links that open', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>
+    const asked: { system: string; prompt: string }[] = []
+    const opened: string[] = []
+    w.__asked = asked
+    w.__opened = opened
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args: { system: string; prompt: string; url: string }) => {
+        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
+        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
+        if (cmd === 'model_request') return { status: 404, body: '' }
+        if (cmd === 'open_url') return opened.push(args.url)
+        if (cmd === 'claude_code_ask') {
+          asked.push(args)
+          if (args.prompt.includes('I adjusted and chose')) return 'Good choice; tick each part off as you place it.'
+          const block = {
+            title: 'Investing the bonus',
+            years: 10,
+            options: [
+              { name: 'All at once', summary: 'Buy now.', pros: ['More time in the market'], cons: ['A fall right after hurts more'], steps: [{ side: 'buy', broker: 'IBKR', symbol: 'VWCE', amount: '3000', currency: 'EUR' }] },
+              { name: 'Bonds and shares', summary: 'Half in bonds.', pros: ['Smoother'], cons: ['Grows less'], steps: [{ side: 'buy', broker: 'IBKR', symbol: 'VWCE', amount: '1500', currency: 'EUR' }, { side: 'buy', broker: 'IBKR', symbol: 'AGGH', amount: '1500', currency: 'EUR', asset: { real_return: 1, volatility: 5 } }] },
+            ],
+          }
+          return `Two ways to go; see [the fund page](https://www.justetf.com/en/etf-profile.html?isin=IE00BK5BQT80) or https://example.org/fees.\n\n\`\`\`options\n${JSON.stringify(block)}\n\`\`\``
+        }
+        return null
+      },
+    }
+  })
+  await page.goto('/app/#example')
+  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
+  await page.getByRole('button', { name: 'Find models on this computer' }).click()
+  await page.getByRole('button', { name: /Use Claude Code/ }).click()
+  await page.getByPlaceholder(/Ask/).first().fill('How should I invest my bonus?')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+
+  // Links open in the browser.
+  await page.getByRole('link', { name: 'the fund page' }).click()
+  await page.getByRole('link', { name: 'https://example.org/fees' }).click()
+  expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual(['https://www.justetf.com/en/etf-profile.html?isin=IE00BK5BQT80', 'https://example.org/fees'])
+
+  // Both plans and doing nothing, simulated side by side.
+  const compare = page.locator('table.compare')
+  await expect(compare.getByRole('columnheader', { name: 'All at once' })).toBeVisible()
+  await expect(compare.getByRole('columnheader', { name: 'No change' })).toBeVisible()
+  await expect(compare.getByText(/Expected in \d{4}/)).toBeVisible()
+  const expected = compare.locator('tbody tr').first()
+  const before = await expected.locator('td').nth(1).innerText()
+
+  // Adjust the first plan: spread it over 3 months.
+  const card = page.getByRole('article', { name: 'All at once' })
+  await card.getByRole('button', { name: 'Adjust' }).click()
+  await card.getByLabel('monthly parts').fill('3')
+  await card.getByRole('button', { name: 'Split into' }).click()
+  await expect(card.getByRole('group')).toHaveCount(3)
+  await card.getByRole('button', { name: 'Done' }).click()
+  await expect(card.getByText('Adjusted')).toBeVisible()
+  await expect(expected.locator('td').nth(1)).not.toHaveText(before)
+
+  await card.getByRole('button', { name: 'Choose this plan' }).click()
+  await expect(card.getByText('Chosen')).toBeVisible()
+  await expect(page.getByText('Good choice; tick each part off')).toBeVisible()
+  const asked = await page.evaluate(() => (window as unknown as { __asked: { system: string; prompt: string }[] }).__asked)
+  expect(asked[0].system).toContain('the word options')
+
+  await card.getByRole('button', { name: 'Open the plan' }).click()
+  const plan = page.getByRole('article').filter({ hasText: 'Investing the bonus: All at once' })
+  await expect(plan.getByText('0 of 3 placed')).toBeVisible()
+})
