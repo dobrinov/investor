@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { markdown } from '../lib/markdown'
   import ChangeArgs from './ChangeArgs.svelte'
   // The magic button in the bottom-right corner and the assistant it opens.
   // On the website it explains that the assistant needs the desktop app; in
@@ -93,10 +94,7 @@
   const skillPrompt = (s: Skill) => (translates(`assistant.prompt.${s.name}`) ? t(`assistant.prompt.${s.name}` as 'assistant.prompt.portfolio-checkup') : s.name)
 
   /** Plain text with **bold** and "- " bullets; everything is escaped first. */
-  function render(text: string): string {
-    const escaped = text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
-    return escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/^[-*] /gm, '• ')
-  }
+  const render = markdown
 
 </script>
 
@@ -236,7 +234,7 @@
           {#if bubble.kind === 'user'}
             <p class="bubble user">{bubble.text}</p>
           {:else if bubble.kind === 'assistant'}
-            <p class="bubble assistant">{@html render(bubble.text)}</p>
+            <div class="bubble assistant">{@html render(bubble.text)}</div>
           {:else if bubble.kind === 'read'}
             <p class="read muted">{t('assistant.looked', { what: toolName(bubble.name) })}</p>
           {:else if bubble.kind === 'write'}

@@ -3,6 +3,11 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.13.0 — 2026-12-14
+
+- When your CFO asks you several things, each question gets its own answer box, with choices you can pick. Answer the ones you can, skip the rest, and send them together.
+- Tables in your CFO's answers show as tables, not as lines of | and ---.
+
 ## 0.12.0 — 2026-12-14
 
 - "Plan a trade" is now "Plan an investment". An investment plan is a series of trades: tick each one off as you place it, and mark the plan done when you finish. You can change anything at any time: names, the reason, trades, amounts, prices and dates.

@@ -288,3 +288,29 @@ td.num,
 th.right {
   white-space: nowrap;
 }
+
+/* Tables a model writes in an answer (see lib/markdown.ts). */
+.md-table {
+  overflow-x: auto;
+  margin: 8px 0;
+  white-space: normal;
+}
+.md-table table {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.md-table th,
+.md-table td {
+  padding: 5px 12px 5px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.md-table th {
+  font-weight: 600;
+}
+.md-table td.n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

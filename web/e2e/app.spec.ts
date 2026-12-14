@@ -497,3 +497,49 @@ test('your CFO plans an investment and saves it once you approve', async ({ page
   await page.locator('aside nav').getByRole('button', { name: 'Plan an investment' }).click()
   await expect(page.getByRole('article', { name: 'Monthly ETF buys' }).getByText('0 of 2 placed')).toBeVisible()
 })
+
+test('your CFO asks several questions you answer one by one, and shows tables as tables', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>
+    const asked: { system: string; prompt: string }[] = []
+    w.__asked = asked
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args: { system: string; prompt: string }) => {
+        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
+        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
+        if (cmd === 'model_request') return { status: 404, body: '' }
+        if (cmd === 'claude_code_ask') {
+          asked.push(args)
+          if (args.prompt.includes('My answers:')) return 'Thanks, that settles it.'
+          const qs = [{ question: 'What is it for?', options: ['Retirement', 'Something sooner'] }, { question: 'All at once or in 6 parts?', options: ['At once', 'In 6 parts'] }, { question: 'Anything else?' }]
+          return `What the simulation shows:\n\n| | No change | At once |\n|---|---|---|\n| Expected in 2046 | 1 015 979 | 1 043 583 |\n\nBefore I preview the trades:\n\n\`\`\`questions\n${JSON.stringify(qs)}\n\`\`\``
+        }
+        return null
+      },
+    }
+  })
+  await page.goto('/app/#example')
+  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
+  await page.getByRole('button', { name: 'Find models on this computer' }).click()
+  await page.getByRole('button', { name: /Use Claude Code/ }).click()
+  await page.getByPlaceholder(/Ask/).first().fill('Help me invest the pounds')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+
+  const table = page.getByRole('table').filter({ hasText: 'Expected in 2046' })
+  await expect(table.getByRole('cell', { name: '1 043 583' })).toBeVisible()
+  await expect(page.getByText('|---|')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Retirement' }).click()
+  await page.getByLabel('Answer to question 2').fill('In 6 parts, monthly')
+  await expect(page.getByText('2 of 3 answered')).toBeVisible()
+  await page.getByRole('button', { name: 'Send answers' }).click()
+  await expect(page.getByText('Thanks, that settles it.')).toBeVisible()
+  await expect(page.getByText('Answers sent.')).toBeVisible()
+
+  const asked = await page.evaluate(() => (window as unknown as { __asked: { system: string; prompt: string }[] }).__asked)
+  expect(asked[0].system).toContain('the word questions')
+  const last = asked.at(-1)!.prompt
+  expect(last).toContain('1. What is it for?\n→ Retirement')
+  expect(last).toContain('2. All at once or in 6 parts?\n→ In 6 parts, monthly')
+  expect(last).not.toContain('Anything else?\n→')
+})

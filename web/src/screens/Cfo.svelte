@@ -7,6 +7,8 @@
   import { cfo, picture } from '../lib/cfo.svelte'
   import { parts } from '../lib/figure'
   import Figure from '../components/Figure.svelte'
+  import Questions from '../components/Questions.svelte'
+  import { markdown } from '../lib/markdown'
   import ChangeArgs from '../components/ChangeArgs.svelte'
   import { t, translates } from '../lib/i18n.svelte'
   import { app } from '../lib/state.svelte'
@@ -41,10 +43,8 @@
   const toolName = (name: string) => (translates(`assistant.tool.${name}`) ? t(`assistant.tool.${name}` as 'assistant.tool.portfolio') : name.replaceAll('_', ' '))
 
   /** Plain text with **bold** and "- " bullets; everything is escaped first. */
-  function render(text: string): string {
-    const escaped = text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
-    return escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/^[-*] /gm, '• ')
-  }
+  const render = markdown
+  const hasTable = (text: string) => /^\s*\|.*\|\s*$/m.test(text) && /\|\s*:?-{2,}/.test(text)
 
   let seen = $state('')
 
@@ -127,7 +127,7 @@
       {#if b.text}
         <h2 id="brief-title" class="sr-only">{t('cfo.actions')}</h2>
         {#each parts(b.text) as part, j (j)}
-          {#if part.kind === 'chart'}<Figure figure={part.figure} />{:else}<div class="text">{@html render(part.text)}</div>{/if}
+          {#if part.kind === 'chart'}<Figure figure={part.figure} />{:else if part.kind === 'text'}<div class="text">{@html render(part.text)}</div>{/if}
         {/each}
       {:else}
         <h2 id="brief-title">{b.headline}</h2>
@@ -194,9 +194,9 @@
             <p class="bubble user">{bubble.text}</p>
           {:else if bubble.kind === 'assistant'}
             {@const shown = parts(bubble.text)}
-            <div class="bubble assistant" class:wide={shown.some((p) => p.kind === 'chart')}>
+            <div class="bubble assistant" class:wide={shown.some((p) => p.kind !== 'text') || hasTable(bubble.text)}>
               {#each shown as part, j (j)}
-                {#if part.kind === 'chart'}<Figure figure={part.figure} />{:else}<p>{@html render(part.text)}</p>{/if}
+                {#if part.kind === 'chart'}<Figure figure={part.figure} />{:else if part.kind === 'questions'}<Questions questions={part.questions} disabled={cfo.conversation.busy} onsend={(text) => ask(text)} />{:else}<div class="answer">{@html render(part.text)}</div>{/if}
               {/each}
             </div>
           {:else if bubble.kind === 'read'}
@@ -407,7 +407,7 @@
   .bubble.assistant.wide {
     align-self: stretch;
   }
-  .bubble.assistant p {
+  .bubble.assistant .answer {
     margin: 0;
     white-space: pre-wrap;
   }
