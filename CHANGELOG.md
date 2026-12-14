@@ -3,6 +3,12 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.11.0 — 2026-12-14
+
+- Ask your CFO about your books: what an entry is, where it came from, or what went in and out of an account. Every entry and account in the general ledger has an "Ask your CFO" button.
+- Your CFO can correct how an entry is filed, for example a bank fee that was booked as money taken out, or a payment booked against the wrong bank account. The amounts stay the same, and nothing changes until you approve.
+- Entries you or your CFO typed in say "Entered by hand" instead of "manual, line 0".
+
 ## 0.10.0 — 2026-12-14
 
 - With Claude Code, your CFO looks up the latest prices of your holdings and exchange rates on the web and updates them for you. Ask it to, or say yes when it offers because a price is old. Before you approve, you see each figure with its date and the site it came from, and the site's address stays with the price.

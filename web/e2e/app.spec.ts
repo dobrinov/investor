@@ -379,3 +379,45 @@ test('with Claude Code your CFO looks up prices and rates on the web and updates
   await page.locator('aside nav').getByRole('button', { name: 'Overview' }).click()
   await expect(page.getByText('150.25').first()).toBeVisible()
 })
+
+test('you can ask your CFO about a journal entry, and it corrects how it is filed once you approve', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>
+    const asked: { system: string; prompt: string }[] = []
+    w.__asked = asked
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args: { system: string; prompt: string }) => {
+        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
+        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
+        if (cmd === 'model_request') return { status: 404, body: '' }
+        if (cmd === 'claude_code_ask') {
+          asked.push(args)
+          const id = /JE-\d+/.exec(args.prompt)?.[0]
+          if (args.prompt.includes('Result of reclassify_entry')) return `${id} now reads as a bank fee.`
+          if (args.prompt.includes('Result of journal')) return `It is filed as a deposit.\n\n\`\`\`tool\n{"name": "reclassify_entry", "args": {"id": "${id}", "description": "Fee 2 EUR"}}\n\`\`\``
+          return `\`\`\`tool\n{"name": "journal", "args": {"id": "${id}"}}\n\`\`\``
+        }
+        return null
+      },
+    }
+  })
+  await page.goto('/app/#example')
+  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
+  await page.getByRole('button', { name: 'Find models on this computer' }).click()
+  await page.getByRole('button', { name: /Use Claude Code/ }).click()
+
+  await page.locator('aside nav').getByRole('button', { name: 'Ledger' }).click()
+  const entry = page.locator('article.entry').first()
+  const id = (await entry.locator('.entry-head .num').first().textContent())!.split(' ')[0]
+  await entry.getByRole('button', { name: 'Ask your CFO' }).click()
+  await expect(page.getByText(`Explain journal entry ${id}`)).toBeVisible()
+  await expect(page.getByText('It is filed as a deposit.')).toBeVisible()
+  await page.getByRole('button', { name: 'Approve' }).click()
+  await expect(page.getByText(`${id} now reads as a bank fee.`)).toBeVisible()
+  const asked = await page.evaluate(() => (window as unknown as { __asked: { system: string }[] }).__asked)
+  expect(asked[0].system).toContain('"reclassify_entry"')
+
+  await page.locator('aside nav').getByRole('button', { name: 'Ledger' }).click()
+  await page.getByPlaceholder(/filter|search/i).fill(id)
+  await expect(page.getByText('Fee 2 EUR')).toBeVisible()
+})

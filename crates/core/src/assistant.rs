@@ -42,12 +42,15 @@ offer to record the money arriving at the broker with move_money (from one of th
 record_trade. Record every movement of money between accounts with move_money, never by changing balances, so the books \
 stay reconciled. Never guess a price or a rate: take it from the person's broker, or, when you can read the web, from a page \
 you have just read, recorded with update_prices and the page's address (say when a figure came only from a search summary). \
-You are not a \
+To explain an entry or an \
+account, look it up with journal (by id, account, words or dates) and accounts; correct how an entry is filed with \
+reclassify_entry once the person agrees. You are not a \
 licensed adviser: explain trade-offs instead of giving orders, and answer in the person's language.";
 
-const WRITES: [&str; 19] = [
+const WRITES: [&str; 20] = [
     "record_trade",
     "update_prices",
+    "reclassify_entry",
     "move_money",
     "add_bank_account",
     "update_bank_balance",
@@ -128,7 +131,15 @@ pub fn tools(writes: bool) -> Value {
         json!({ "name": "realized_gains", "description": "Sales in a year with their gain, the tax pack's treatment and summary for the person's tax residency, and employment income from payouts of private holdings.", "input_schema": schema(json!({ "year": { "type": "integer" } }), &["year"]) }),
         json!({ "name": "financial_picture", "description": "The whole financial picture in one call, as a CFO would want it: balance sheet with debts, cash against the emergency fund, the last 12 months against the plan, concentration and currency exposure, this year's income, costs and estimated tax, goals, and `signals`: facts worth acting on, most serious first. Start here for advice or a review.", "input_schema": schema(json!({}), &[]) }),
         json!({ "name": "declaration", "description": "What to type into the person's tax return for a year: each section of the forms (appendix, code, the form's own column names) filled from the books, the steps to file, and how many sales still need their venue decided. Follow it when helping someone file.", "input_schema": schema(json!({ "year": { "type": "integer" } }), &["year"]) }),
-        json!({ "name": "journal", "description": "Recent journal entries (newest first): trades, deposits, dividends, fees and taxes, with their postings.", "input_schema": schema(json!({ "limit": { "type": "integer", "description": "Default 30" }, "symbol": { "type": "string" } }), &[]) }),
+        json!({ "name": "journal", "description": "Journal entries, newest first, with their postings (amount in its own currency, `base` in the base currency; debit positive) and where each came from. Narrow it down by entry id, account, symbol, words in the description or dates. With `account` you also get the account's balance and a running balance on each entry. Use it to explain an entry or the history of an account; cite entries by id.", "input_schema": schema(json!({
+                "id": { "type": "string", "description": "e.g. JE-00019" },
+                "account": { "type": "string", "description": "a full account or the start of one (Assets:Cash:IBKR), or a bank or broker name (ОББ (GBP), IBKR)" },
+                "symbol": { "type": "string" },
+                "text": { "type": "string", "description": "words in the description or notes" },
+                "from": date, "to": date,
+                "limit": { "type": "integer", "description": "Default 30" }
+            }), &[]) }),
+        json!({ "name": "accounts", "description": "The chart of accounts with each account's balance (the trial balance): base-currency balance, amounts per currency and units, plus which bank each Assets:Cash account belongs to. Debits and credits add up to zero.", "input_schema": schema(json!({}), &[]) }),
     ];
     if writes {
         list.extend([
@@ -139,6 +150,13 @@ pub fn tools(writes: bool) -> Value {
             json!({ "name": "add_debt", "description": "Adds a debt kept by hand, such as a mortgage, car loan or credit card, with what is owed now. It comes off net worth.", "input_schema": schema(json!({ "name": { "type": "string" }, "kind": { "type": "string", "enum": ["mortgage", "car", "personal", "student", "credit_card", "family", "other"] }, "currency": { "type": "string" }, "owed": { "type": "string", "description": "What is still owed, positive" }, "rate": { "type": "string", "description": "Yearly interest rate as a fraction, e.g. 0.069" }, "monthly": { "type": "string", "description": "Regular monthly payment" }, "date": date, "fx_rate": fx }), &["name", "kind", "currency", "owed"]) }),
             json!({ "name": "update_debt", "description": "Sets what is still owed on a debt on a date; paying it down counts as money put in. Can also change its rate or monthly payment.", "input_schema": schema(json!({ "debt": { "type": "string", "description": "The debt's name or id (see portfolio)" }, "owed": { "type": "string" }, "rate": { "type": "string" }, "monthly": { "type": "string" }, "date": date, "fx_rate": fx }), &["debt"]) }),
             json!({ "name": "set_price", "description": "Sets the price of a holding on a date, e.g. from the person's broker.", "input_schema": schema(json!({ "symbol": { "type": "string" }, "price": { "type": "string" }, "currency": { "type": "string" }, "date": date }), &["symbol", "price", "currency"]) }),
+            json!({ "name": "reclassify_entry", "description": "Corrects how an entry is filed, as an accountant would: moves one of its postings to another account (e.g. Equity:Contributions to Expenses:Fees:Other for a bank fee, or the right bank account), and may give the entry a clearer description or date. Amounts stay the same, so the entry stays balanced. Holdings (Assets:Securities, Assets:Private) cannot be moved this way. Write descriptions in English like the app's own (e.g. 'Fee 1.92 GBP', 'Deposit 1000 EUR to ОББ (EUR)'): the app translates those.", "input_schema": schema(json!({
+                "id": { "type": "string" },
+                "account": { "type": "string", "description": "the posting's account now" },
+                "to": { "type": "string", "description": "the account it belongs in: a full account (Expenses:Fees:Other) or a bank or broker name for its cash" },
+                "description": { "type": "string" },
+                "date": date
+            }), &["id"]) }),
             json!({ "name": "update_prices", "description": "Updates the prices of holdings and exchange rates in one change, each read from a public page: give the page's address as `source` and the date the figure is for (a closing price's day, not today, when the market has not closed). Use the listing in the currency the person holds it in (e.g. a fund on Xetra in EUR). For a rate give `rate` (base currency for one unit of `currency`) or `per_base` (units of `currency` for one unit of the base currency, as the ECB quotes it).", "input_schema": schema(json!({
                 "prices": { "type": "array", "items": schema(json!({ "symbol": { "type": "string" }, "price": { "type": "string" }, "currency": { "type": "string" }, "date": date, "source": { "type": "string", "description": "the page's address" } }), &["symbol", "price", "currency", "date", "source"]) },
                 "rates": { "type": "array", "items": schema(json!({ "currency": { "type": "string" }, "rate": { "type": "string" }, "per_base": { "type": "string" }, "date": date, "source": { "type": "string", "description": "the page's address" } }), &["currency", "date", "source"]) }
@@ -180,7 +198,9 @@ pub fn call(v: &mut Vault, name: &str, args: &Value, env: &Env) -> Result<Value>
             let pack = (env.pack)(&v.settings.tax_residency, year).ok_or_else(|| bad(format!("no tax pack for {} {year}", v.settings.tax_residency)))?;
             Ok(serde_json::to_value(crate::declaration::declaration(&v.ledger, &pack, year, &v.settings.language))?)
         }
-        "journal" => Ok(journal(v, args)),
+        "journal" => journal(v, args),
+        "accounts" => Ok(accounts(v)),
+        "reclassify_entry" => reclassify_entry(v, args),
         "record_trade" => record_trade(v, args, env),
         "move_money" => move_money(v, args, env),
         "add_bank_account" => add_bank_account(v, args, env),
@@ -586,17 +606,141 @@ fn realized_gains(v: &Vault, args: &Value, env: &Env) -> Result<Value> {
     }))
 }
 
-fn journal(v: &Vault, args: &Value) -> Value {
+const TOP: [&str; 5] = ["Assets", "Liabilities", "Equity", "Income", "Expenses"];
+
+/// Which accounts a name means: a full account or the start of one, a bank
+/// (its cash), or a broker or other part of an account's name.
+type AccountFilter = Box<dyn Fn(&str) -> bool>;
+
+fn account_filter(v: &Vault, name: &str) -> Result<AccountFilter> {
+    let lower = name.trim().trim_end_matches(':').to_lowercase();
+    if TOP.iter().any(|t| lower.split(':').next() == Some(t.to_lowercase().as_str())) {
+        return Ok(Box::new(move |a: &str| {
+            let a = a.to_lowercase();
+            a == lower || a.starts_with(&format!("{lower}:"))
+        }));
+    }
+    if let Ok(id) = bank_id(v, name) {
+        let prefix = format!("Assets:Cash:{id}:");
+        return Ok(Box::new(move |a: &str| a.starts_with(&prefix)));
+    }
+    let slug = crate::ledger::slug(name).to_lowercase();
+    let part = move |a: &str| a.split(':').any(|s| s.to_lowercase() == lower || s.to_lowercase() == slug);
+    if !v.ledger.entries.iter().flat_map(|e| &e.postings).any(|p| part(&p.account)) {
+        return Err(bad(format!("no account matches {name}")));
+    }
+    Ok(Box::new(part))
+}
+
+fn journal(v: &Vault, args: &Value) -> Result<Value> {
     let limit = args["limit"].as_u64().unwrap_or(30) as usize;
+    let number = |id: &str| id.to_uppercase().trim_start_matches("JE-").trim_start_matches('0').to_owned();
+    let id = text(args, "id").map(number);
     let symbol = text(args, "symbol").map(str::to_uppercase);
+    let words = text(args, "text").map(str::to_lowercase);
+    let day = |key: &str| text(args, key).map(|d| d.parse::<NaiveDate>().map_err(|_| bad(format!("{key} is not YYYY-MM-DD: {d}")))).transpose();
+    let (from, to) = (day("from")?, day("to")?);
+    let account = text(args, "account").map(|a| account_filter(v, a)).transpose()?;
     let mut entries = v.ledger.entries_by_date();
-    entries.reverse();
-    let picked: Vec<_> = entries
+    entries.sort_by(|a, b| a.date.cmp(&b.date).then(a.id.cmp(&b.id)));
+    // The account's running balance goes through every entry, oldest first.
+    let mut running = Decimal::ZERO;
+    let mut picked = Vec::new();
+    for e in entries {
+        let touches = account.as_ref().is_none_or(|f| e.postings.iter().any(|p| f(&p.account)));
+        let change: Decimal = account.as_ref().map(|f| e.postings.iter().filter(|p| f(&p.account)).map(|p| p.base).sum()).unwrap_or_default();
+        running += change;
+        let keep = touches
+            && id.as_ref().is_none_or(|i| &number(&e.id) == i)
+            && symbol.as_ref().is_none_or(|s| e.postings.iter().any(|p| p.account.ends_with(&format!(":{s}"))))
+            && words.as_ref().is_none_or(|w| e.description.to_lowercase().contains(w) || e.notes.iter().any(|n| n.to_lowercase().contains(w)))
+            && from.is_none_or(|d| e.date >= d)
+            && to.is_none_or(|d| e.date <= d);
+        if keep {
+            let mut item = json!(e);
+            if account.is_some() {
+                item["account_change"] = json!(change);
+                item["running_balance"] = json!(running);
+            }
+            picked.push(item);
+        }
+    }
+    let matching = picked.len();
+    picked.reverse();
+    picked.truncate(limit);
+    let mut out = json!({ "entries": picked, "matching": matching, "shown": matching.min(limit), "base_currency": v.ledger.base_currency });
+    if let Some(f) = &account {
+        let mine: Vec<(String, crate::ledger::Balance)> = v.ledger.balances().into_iter().filter(|(a, _)| f(a)).collect();
+        let total: Decimal = mine.iter().map(|(_, b)| b.base).sum();
+        let list: Vec<Value> = mine.iter().map(|(a, b)| json!({ "account": a, "base": b.base, "amounts": b.amounts, "units": b.units })).collect();
+        out["balance"] = json!({ "base": total, "accounts": list });
+    }
+    Ok(out)
+}
+
+fn accounts(v: &Vault) -> Value {
+    let list: Vec<Value> = v
+        .ledger
+        .balances()
         .into_iter()
-        .filter(|e| symbol.as_ref().is_none_or(|s| e.postings.iter().any(|p| p.account.ends_with(&format!(":{s}")))))
-        .take(limit)
+        .map(|(account, b)| {
+            let bank = account.strip_prefix("Assets:Cash:").and_then(|r| r.split(':').next()).and_then(|id| v.banks.iter().find(|x| x.id == id)).map(|x| x.name.clone());
+            json!({ "account": account, "base": b.base, "amounts": b.amounts, "units": b.units, "bank": bank })
+        })
         .collect();
-    json!(picked)
+    json!({ "accounts": list, "base_currency": v.ledger.base_currency })
+}
+
+fn reclassify_entry(v: &mut Vault, args: &Value) -> Result<Value> {
+    let id = required(args, "id")?.to_uppercase();
+    let to = text(args, "to");
+    let description = text(args, "description");
+    let day = text(args, "date").map(|d| d.parse::<NaiveDate>().map_err(|_| bad(format!("date is not YYYY-MM-DD: {d}")))).transpose()?;
+    if to.is_none() && description.is_none() && day.is_none() {
+        return Err(bad("give to, description or date"));
+    }
+    let index = v.ledger.entries.iter().position(|e| e.id == id).ok_or_else(|| bad(format!("no entry {id}")))?;
+    let held = |a: &str| a.starts_with("Assets:Securities:") || a.starts_with("Assets:Private:");
+    let mut entry = v.ledger.entries[index].clone();
+    let before = entry.clone();
+    if let Some(to) = to {
+        let from = required(args, "account")?;
+        let posting = entry.postings.iter().position(|p| p.account.eq_ignore_ascii_case(from)).ok_or_else(|| bad(format!("{id} has no posting to {from}")))?;
+        let currency = entry.postings[posting].amount.currency.clone();
+        let target = if to.contains(':') {
+            if !TOP.contains(&to.split(':').next().unwrap_or_default()) || to.split(':').any(str::is_empty) {
+                return Err(bad(format!("{to} is not an account name")));
+            }
+            to.to_owned()
+        } else {
+            crate::ledger::cash_account(&cash_owner(v, to)?, &currency)
+        };
+        if held(&entry.postings[posting].account) || held(&target) {
+            return Err(bad("holdings cannot be moved this way: record or correct the trade instead"));
+        }
+        if let Some(rest) = target.strip_prefix("Assets:Cash:") {
+            let mut parts = rest.split(':');
+            let (owner, cur) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+            if cur != currency.as_str() {
+                return Err(bad(format!("{target} holds {cur}, but the posting is in {currency}")));
+            }
+            if let Some(bank) = v.banks.iter().find(|b| b.id == owner)
+                && bank.currency != currency
+            {
+                return Err(bad(format!("{} is a {} account", bank.name, bank.currency)));
+            }
+        }
+        entry.postings[posting].account = target;
+    }
+    if let Some(d) = description {
+        entry.description = d.to_owned();
+    }
+    if let Some(d) = day {
+        entry.date = d;
+    }
+    crate::ledger::Ledger::validate(&entry)?;
+    v.ledger.entries[index] = entry.clone();
+    Ok(json!({ "before": before, "after": entry }))
 }
 
 fn bank_id(v: &Vault, name: &str) -> Result<String> {
@@ -908,9 +1052,9 @@ mod tests {
     fn every_tool_is_listed_and_reads_are_separate() {
         let all = tools(true);
         let names: Vec<&str> = all.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 28);
+        assert_eq!(names.len(), 30);
         assert!(WRITES.iter().all(|w| names.contains(w)));
-        assert_eq!(tools(false).as_array().unwrap().len(), 9);
+        assert_eq!(tools(false).as_array().unwrap().len(), 10);
     }
 
     #[test]
@@ -921,6 +1065,72 @@ mod tests {
             call(&mut v, name, &json!({}), &env("r")).unwrap();
         }
         call(&mut v, "preview_trade", &json!({ "side": "buy", "broker": "IBKR", "symbol": "VWCE", "units": "2" }), &env("r")).unwrap();
+        assert_eq!(v, before);
+    }
+
+    #[test]
+    fn the_journal_answers_questions_about_entries_and_accounts() {
+        let mut v = example();
+        let bank = v.banks[0].clone();
+        let all = call(&mut v, "journal", &json!({ "limit": 1000 }), &env("j")).unwrap();
+        assert_eq!(all["matching"].as_u64().unwrap() as usize, v.ledger.entries.len());
+
+        let first = &v.ledger.entries[0];
+        let one = call(&mut v.clone(), "journal", &json!({ "id": first.id.trim_start_matches("JE-").trim_start_matches('0') }), &env("j")).unwrap();
+        assert_eq!(one["entries"][0]["id"], json!(first.id), "an id finds its entry, with or without JE- and zeros");
+
+        // By bank name: only its cash, with the balance the app shows and a running balance.
+        let by_bank = call(&mut v, "journal", &json!({ "account": bank.name, "limit": 1000 }), &env("j")).unwrap();
+        let prefix = format!("Assets:Cash:{}:", bank.id);
+        for e in by_bank["entries"].as_array().unwrap() {
+            assert!(e["postings"].as_array().unwrap().iter().any(|p| p["account"].as_str().unwrap().starts_with(&prefix)));
+        }
+        let balance = &by_bank["balance"]["base"];
+        assert_eq!(&by_bank["entries"][0]["running_balance"], balance, "the newest running balance is the balance");
+        assert!(call(&mut v, "journal", &json!({ "account": "Nowhere Bank" }), &env("j")).is_err());
+
+        let chart = call(&mut v, "accounts", &json!({}), &env("j")).unwrap();
+        let sum: Decimal = chart["accounts"].as_array().unwrap().iter().map(|a| a["base"].as_str().unwrap().parse::<Decimal>().unwrap()).sum();
+        assert_eq!(sum, Decimal::ZERO, "the trial balance adds up");
+        assert!(chart["accounts"].as_array().unwrap().iter().any(|a| a["bank"] == json!(bank.name)));
+    }
+
+    #[test]
+    fn an_entry_can_be_filed_again_without_changing_its_amounts() {
+        let mut v = example();
+        call(&mut v, "move_money", &json!({ "to": "IBKR", "amount": "2", "currency": "EUR" }), &env("in")).unwrap();
+        let id = v.ledger.entries.last().unwrap().id.clone();
+        let out = call(
+            &mut v,
+            "reclassify_entry",
+            &json!({ "id": id, "account": "Equity:Contributions", "to": "Expenses:Fees:Other", "description": "Fee 2 EUR" }),
+            &env("rc"),
+        )
+        .unwrap();
+        let entry = v.ledger.entries.iter().find(|e| e.id == id).unwrap();
+        assert!(entry.postings.iter().any(|p| p.account == "Expenses:Fees:Other"));
+        assert_eq!(entry.description, "Fee 2 EUR");
+        assert_eq!(out["before"]["description"], json!("Deposit 2 EUR to IBKR"));
+
+        // To a bank by its name: its cash in the posting's currency.
+        let bank = v.banks[0].clone();
+        call(&mut v, "reclassify_entry", &json!({ "id": id, "account": "Expenses:Fees:Other", "to": bank.name }), &env("rc2")).unwrap();
+        assert!(v.ledger.entries.iter().find(|e| e.id == id).unwrap().postings.iter().any(|p| p.account == format!("Assets:Cash:{}:EUR", bank.id)));
+
+        let before = v.clone();
+        let trade = v.ledger.entries.iter().find(|e| e.postings.iter().any(|p| p.account.starts_with("Assets:Securities:"))).unwrap();
+        let held = trade.postings.iter().find(|p| p.account.starts_with("Assets:Securities:")).unwrap().account.clone();
+        for args in [
+            json!({ "id": id }),
+            json!({ "id": "JE-99999", "description": "x" }),
+            json!({ "id": id, "account": "Expenses:Nope", "to": "Expenses:Fees:Other" }),
+            json!({ "id": id, "account": "Assets:Cash:IBKR:EUR", "to": "Assets:Cash:IBKR:USD" }),
+            json!({ "id": id, "account": "Assets:Cash:IBKR:EUR", "to": "Nonsense:Account" }),
+            json!({ "id": id, "account": "Assets:Cash:IBKR:EUR", "to": "Assets:Securities:IBKR:VWCE" }),
+            json!({ "id": trade.id, "account": held, "to": "Expenses:Fees:Other" }),
+        ] {
+            assert!(call(&mut v, "reclassify_entry", &args, &env("bad")).is_err(), "{args}");
+        }
         assert_eq!(v, before);
     }
 
