@@ -198,8 +198,8 @@ export function toolBlocks(text: string): { text: string; calls: Call[] } {
   return { text: rest.trim(), calls }
 }
 
-// In a conversation Claude Code may also read the web, for public market data only.
-const WEB_PROTOCOL = `You can also search the web and read pages (WebSearch, WebFetch), for public market data only: prices of the person's holdings and exchange rates. Never put their amounts, names or other personal details in a search. Take each figure from a page you read now, prefer the exchange or the issuer for prices and the ECB for exchange rates, use the listing in the currency they hold it in, and date it with the day it is for. Record what you found with update_prices, giving each page's address; say when a figure came only from a search summary.`
+// In a conversation Claude Code may also read the web, for public information only.
+const WEB_PROTOCOL = `You can also search the web and read pages (WebSearch, WebFetch), for public information only: prices and exchange rates, fund documents, tax rules, broker terms. Never put their amounts, names or other personal details in a search. Take each price or rate from a page you read now, prefer the exchange or the issuer for prices and the ECB for exchange rates, use the listing in the currency they hold it in, and date it with the day it is for. Record what you found with update_prices, giving each page's address; say when a figure came only from a search summary.`
 
 /** Whether the model can look up prices and rates on the web itself. */
 export function canLookUp(settings: ModelSettings | null): boolean {
@@ -282,8 +282,15 @@ export class Conversation {
     this.answer = null
   }
 
+  /** Messages written while the model was still working, sent in turn. */
+  queued = $state<string[]>([])
+
   async send(text: string, skill?: Skill): Promise<void> {
-    if (this.busy || !text.trim()) return
+    if (!text.trim()) return
+    if (this.busy) {
+      this.queued.push(text)
+      return
+    }
     if (skill) this.skill = skill
     this.items.push({ role: 'user', text })
     this.bubbles.push({ kind: 'user', text })
@@ -295,6 +302,8 @@ export class Conversation {
     } finally {
       this.busy = false
     }
+    const next = this.queued.shift()
+    if (next !== undefined) await this.send(next)
   }
 
   private system(): string {

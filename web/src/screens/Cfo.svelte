@@ -113,6 +113,7 @@
     <div class="row wrap">
       {#if lookUp && !old}<button class="btn ghost" onclick={() => ask(t('cfo.offer.fetchAsk'))} disabled={cfo.conversation?.busy}>{t('cfo.offer.fetchButton')}</button>{/if}
       <button class="btn ghost" onclick={() => ask(t('cfo.offer.tradeAsk'))} disabled={cfo.conversation?.busy}>{t('cfo.offer.trade')}</button>
+      <button class="btn ghost" onclick={() => ask(t('cfo.offer.riskAsk'))} disabled={cfo.conversation?.busy}>{t('cfo.offer.risk')}</button>
       <button class="btn ghost" onclick={() => ask(t('cfo.offer.moneyAsk'))} disabled={cfo.conversation?.busy}>{t('cfo.offer.money')}</button>
     </div>
   </section>
@@ -164,6 +165,24 @@
       </section>
     {/if}
 
+    {#if b.risks.length}
+      <section class="card risks" aria-labelledby="risks-title">
+        <h2 id="risks-title">{t('cfo.risks')}</h2>
+        <ul>
+          {#each b.risks as r, i (i)}
+            <li>
+              <span class="pill level {r.level}">{t(`cfo.risk.${r.level}`)}</span>
+              <div>
+                <strong>{r.area}</strong>
+                {#if r.summary}<p>{r.summary}</p>{/if}
+                {#if r.action}<p class="muted small">{r.action}</p>{/if}
+              </div>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+
     {#if b.watch.length || b.questions.length}
       <div class="two">
         {#if b.watch.length}
@@ -196,7 +215,7 @@
             {@const shown = parts(bubble.text)}
             <div class="bubble assistant" class:wide={shown.some((p) => p.kind !== 'text') || hasTable(bubble.text)}>
               {#each shown as part, j (j)}
-                {#if part.kind === 'chart'}<Figure figure={part.figure} />{:else if part.kind === 'questions'}<Questions questions={part.questions} disabled={cfo.conversation.busy} onsend={(text) => ask(text)} />{:else}<div class="answer">{@html render(part.text)}</div>{/if}
+                {#if part.kind === 'chart'}<Figure figure={part.figure} />{:else if part.kind === 'questions'}<Questions questions={part.questions} waiting={cfo.conversation.busy} onsend={(text) => ask(text)} />{:else}<div class="answer">{@html render(part.text)}</div>{/if}
               {/each}
             </div>
           {:else if bubble.kind === 'read'}
@@ -220,6 +239,7 @@
           {/if}
         {/each}
         {#if cfo.conversation.busy && !cfo.conversation.bubbles.some((x) => x.kind === 'write' && x.state === 'waiting')}<p class="read muted thinking">{t('assistant.thinking')}</p>{/if}
+        {#each cfo.conversation.queued as q, i (i)}<p class="bubble user queued" title={t('cfo.answer.queued')}>{q}</p>{/each}
       </div>
     {/if}
     <form class="compose" onsubmit={(e) => (e.preventDefault(), ask())}>
@@ -236,7 +256,7 @@
           }
         }}
       ></textarea>
-      <button class="btn" disabled={cfo.conversation?.busy || !draft.trim()}>{t('cfo.send')}</button>
+      <button class="btn" disabled={!draft.trim()}>{t('cfo.send')}</button>
     </form>
   </section>
 
@@ -250,6 +270,9 @@
 <p class="muted small">{t('cfo.disclaimer')}</p>
 
 <style>
+  .bubble.queued {
+    opacity: 0.55;
+  }
   header p,
   .intro p,
   .briefing p,
@@ -336,6 +359,37 @@
   }
   .impact {
     font-size: 14px;
+    color: var(--ink-2);
+  }
+  .risks ul {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .risks li {
+    display: grid;
+    grid-template-columns: 84px 1fr;
+    gap: 12px;
+    align-items: start;
+  }
+  .risks p {
+    margin: 2px 0 0;
+  }
+  .level {
+    justify-self: start;
+  }
+  .level.high {
+    background: var(--warn-tint);
+    color: var(--warn-ink);
+  }
+  .level.medium {
+    background: var(--accent-tint);
+    color: var(--accent-strong);
+  }
+  .level.low {
+    background: var(--line-soft);
     color: var(--ink-2);
   }
   .priority.now {

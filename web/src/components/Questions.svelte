@@ -4,7 +4,8 @@
   import { t } from '../lib/i18n.svelte'
   import type { Question } from '../lib/markdown'
 
-  let { questions, disabled = false, onsend }: { questions: Question[]; disabled?: boolean; onsend: (text: string) => void } = $props()
+  // `waiting`: the CFO is still working; answers go out once it finishes.
+  let { questions, waiting = false, onsend }: { questions: Question[]; waiting?: boolean; onsend: (text: string) => void } = $props()
 
   let answers = $state<string[]>([])
   let sent = $state(false)
@@ -33,11 +34,11 @@
     </fieldset>
   {/each}
   {#if sent}
-    <p class="muted small">{t('cfo.answer.sent')}</p>
+    <p class="muted small" role="status">{waiting ? t('cfo.answer.queued') : t('cfo.answer.sent')}</p>
   {:else}
     <div class="send">
       <span class="muted small">{t('cfo.answer.count', { done: answered, total: questions.length })}</span>
-      <button class="btn" disabled={disabled || !answered}>{t('cfo.answer.send')}</button>
+      <button class="btn" disabled={!answered}>{t('cfo.answer.send')}</button>
     </div>
   {/if}
 </form>

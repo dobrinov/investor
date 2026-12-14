@@ -151,6 +151,7 @@ test('your CFO reads the whole picture, briefs you and answers follow-ups', asyn
         { title: 'Invest idle cash', why: 'Cash above the emergency fund loses value.', impact: 'Growth over time', priority: 'soon' },
       ],
       watch: ['A large share in one fund'],
+      risks: [{ area: 'Market fall', level: 'high', summary: 'A 30% fall would cost about 9,000 EUR.', action: 'Keep the emergency fund in cash.' }, { area: 'Currency', level: 'low', summary: 'Almost all in EUR.', action: 'Nothing needed.' }],
       questions: ['Do I want to keep the car loan?'],
     }
     w.__TAURI_INTERNALS__ = {
@@ -177,6 +178,10 @@ test('your CFO reads the whole picture, briefs you and answers follow-ups', asyn
   const sent = () => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent)
   // The model gets the app's own figures, including the signals.
   expect((await sent())[0]).toContain('"high_interest_debt"')
+  expect((await sent())[0]).toContain('"if_markets_fall_30_percent"')
+  const risks = page.getByRole('region', { name: 'Your risks' })
+  await expect(risks.getByText('A 30% fall would cost about 9,000 EUR.')).toBeVisible()
+  await expect(risks.getByText('High', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Ask about this' }).first().click()
   await expect(page.getByText('Paying it down first is a sure return')).toBeVisible()
   expect((await sent())[1]).toContain('virtual CFO')
@@ -542,4 +547,41 @@ test('your CFO asks several questions you answer one by one, and shows tables as
   expect(last).toContain('1. What is it for?\n→ Retirement')
   expect(last).toContain('2. All at once or in 6 parts?\n→ In 6 parts, monthly')
   expect(last).not.toContain('Anything else?\n→')
+})
+
+test('answers sent while your CFO is still working wait and go out when it finishes', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>
+    const asked: { system: string; prompt: string }[] = []
+    w.__asked = asked
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args: { system: string; prompt: string }) => {
+        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
+        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
+        if (cmd === 'model_request') return { status: 404, body: '' }
+        if (cmd === 'claude_code_ask') {
+          asked.push(args)
+          if (args.prompt.includes('My answers:')) return 'Got your answers.'
+          // Still working on the simulation while the questions are open.
+          if (args.prompt.includes('Result of portfolio')) return await new Promise((r) => setTimeout(() => r('The simulation is done.'), 1500))
+          return `While it runs:\n\n\`\`\`questions\n[{"question": "What is it for?", "options": ["Retirement"]}]\n\`\`\`\n\n\`\`\`tool\n{"name": "portfolio", "args": {}}\n\`\`\``
+        }
+        return null
+      },
+    }
+  })
+  await page.goto('/app/#example')
+  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
+  await page.getByRole('button', { name: 'Find models on this computer' }).click()
+  await page.getByRole('button', { name: /Use Claude Code/ }).click()
+  await page.getByPlaceholder(/Ask/).first().fill('Help me invest')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await page.getByRole('button', { name: 'Retirement' }).click()
+  await page.getByRole('button', { name: 'Send answers' }).click()
+  await expect(page.getByText('Your CFO is still working')).toBeVisible()
+  await expect(page.getByText('The simulation is done.')).toBeVisible()
+  await expect(page.getByText('Got your answers.')).toBeVisible()
+  const asked = await page.evaluate(() => (window as unknown as { __asked: { system: string; prompt: string }[] }).__asked)
+  expect(asked[0].system).toContain('suitability check')
+  expect(asked.at(-1)!.prompt).toContain('→ Retirement')
 })

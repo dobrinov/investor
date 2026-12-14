@@ -36,6 +36,66 @@ pub struct Signal {
     pub facts: Value,
 }
 
+/// The facts behind a risk assessment, in the base currency at the latest
+/// rates: where the money is by currency, what dominates, what cannot be
+/// sold quickly, and what a market or currency fall would cost. The CFO
+/// rates them against the person's profile; the app only measures.
+fn risk(v: &Vault, values: &[prices::Valuation], net_worth: f64, crypto: f64, metals: f64) -> Value {
+    let base = &v.settings.base_currency;
+    let in_base = |amount: Decimal, currency: &crate::Currency| v.prices.to_base(&crate::Money::new(amount, currency.clone()), base).map(to_f64);
+    let mut by_currency: BTreeMap<String, f64> = BTreeMap::new();
+    let mut assets: Vec<(String, &'static str, f64)> = Vec::new();
+    let mut unpriced = Vec::new();
+    for x in values {
+        let value = to_f64(x.value.unwrap_or(x.cost));
+        let currency = x.quote.as_ref().map_or_else(|| base.to_string(), |q| q.price.currency.to_string());
+        *by_currency.entry(currency).or_default() += value;
+        assets.push((x.symbol.clone(), if x.broker == metal::PHYSICAL { "metal" } else { "security" }, value));
+    }
+    for c in crate::reports::cash(&v.ledger) {
+        match in_base(c.amount, &c.currency) {
+            Some(value) => *by_currency.entry(c.currency.to_string()).or_default() += value,
+            None => unpriced.push(c.currency.to_string()),
+        }
+    }
+    let mut hard_to_sell = 0.0;
+    for p in private::valuations(v).into_iter().filter(|p| p.open) {
+        // Its own currency moves its value too, once there is an estimate; until then it counts at cost.
+        let value = to_f64(p.value.unwrap_or(p.cost));
+        *by_currency.entry(p.holding.currency.to_string()).or_default() += value;
+        hard_to_sell += value;
+        assets.push((p.holding.name.clone(), "private", value));
+    }
+    let gross: f64 = by_currency.values().sum();
+    let outside: f64 = by_currency.iter().filter(|(c, _)| c.as_str() != base.as_str()).map(|(_, x)| x).sum();
+    assets.sort_by(|a, b| b.2.total_cmp(&a.2));
+    let shares: f64 = values.iter().filter(|x| x.broker != metal::PHYSICAL).map(|x| to_f64(x.value.unwrap_or(x.cost))).sum::<f64>() - crypto;
+    json!({
+        "note": "facts measured by the app at the latest prices and rates; rate each risk yourself (low, medium, high) against the person's goals, horizon and risk profile",
+        "assets_before_debts": round(gross),
+        "currency": {
+            "by_currency": by_currency.iter().map(|(c, x)| json!({ "currency": c, "value": round(*x), "percent": share(*x, gross) })).collect::<Vec<_>>(),
+            "outside_base_percent_of_net_worth": share(outside, net_worth),
+            "if_10_percent_weaker": round(outside * 0.1),
+            "missing_rates": unpriced,
+        },
+        "concentration": {
+            "largest_asset": assets.first().map(|(name, kind, value)| json!({ "name": name, "kind": kind, "value": round(*value), "percent_of_net_worth": share(*value, net_worth) })),
+            "top_assets": assets.iter().take(5).map(|(name, kind, value)| json!({ "name": name, "kind": kind, "value": round(*value), "percent_of_net_worth": share(*value, net_worth) })).collect::<Vec<_>>(),
+        },
+        "liquidity": { "hard_to_sell": round(hard_to_sell), "percent_of_net_worth": share(hard_to_sell, net_worth), "what": "private holdings that pay out only on an event" },
+        "market": {
+            "shares_and_funds": round(shares),
+            "percent_of_net_worth": share(shares, net_worth),
+            "if_markets_fall_30_percent": round(shares * 0.3),
+            "crypto": round(crypto),
+            "if_crypto_falls_60_percent": round(crypto * 0.6),
+            "coins_and_bars": round(metals),
+        },
+        "profile_risk": v.plan.profile.as_ref().map(|p| p.risk),
+    })
+}
+
 fn round(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
@@ -115,6 +175,7 @@ pub fn picture(v: &Vault, today: NaiveDate, pack: Option<&JurisdictionPack>) -> 
         .collect();
 
     let upkeep = upkeep(v, today, &stale);
+    let risk = risk(v, &values, net_worth, crypto, metals);
 
     let mut signals = Vec::new();
     let mut add = |kind: &'static str, severity: Severity, facts: Value| signals.push(Signal { kind, severity, facts });
@@ -149,6 +210,17 @@ pub fn picture(v: &Vault, today: NaiveDate, pack: Option<&JurisdictionPack>) -> 
     }
     if share(foreign, invested) > 50.0 {
         add("currency_exposure", Severity::Low, json!({ "outside_base_percent": share(foreign, invested), "base_currency": base }));
+    }
+    let outside = risk["currency"]["outside_base_percent_of_net_worth"].as_f64().unwrap_or(0.0);
+    if outside > 30.0 {
+        add("net_worth_in_other_currencies", Severity::Medium, json!({ "outside_base_percent_of_net_worth": outside, "by_currency": risk["currency"]["by_currency"], "if_10_percent_weaker": risk["currency"]["if_10_percent_weaker"] }));
+    }
+    let illiquid = risk["liquidity"]["percent_of_net_worth"].as_f64().unwrap_or(0.0);
+    if illiquid > 30.0 {
+        add("hard_to_sell", Severity::Medium, json!({ "percent_of_net_worth": illiquid, "value": risk["liquidity"]["hard_to_sell"] }));
+    }
+    if risk["concentration"]["largest_asset"]["percent_of_net_worth"].as_f64().is_some_and(|p| p > 25.0) {
+        add("one_asset_dominates", Severity::Medium, risk["concentration"]["largest_asset"].clone());
     }
     if let Some(planned) = planned_monthly.filter(|p| *p > 0.0) {
         if put_in < 0.75 * planned * 12.0 {
@@ -211,6 +283,7 @@ pub fn picture(v: &Vault, today: NaiveDate, pack: Option<&JurisdictionPack>) -> 
         "this_year": { "dividends": round(dividends), "interest": round(interest), "fees": round(fees), "tax_withheld_abroad": round(withheld), "tax": tax },
         "goals": v.plan.goals.iter().zip(&goals).map(|(g, s)| json!({ "name": g.name, "kind": g.kind, "target": g.target, "year": g.year, "monthly": g.monthly, "have": round(s.have), "chance_percent": s.chance.map(|c| round(c * 100.0)), "on_track": s.on_track })).collect::<Vec<_>>(),
         "signals": signals,
+        "risk": risk,
         "upkeep": upkeep,
     })
 }
@@ -298,6 +371,13 @@ mod tests {
         let parts = p["balance_sheet"]["invested"].as_f64().unwrap() + p["balance_sheet"]["cash"].as_f64().unwrap() + p["balance_sheet"]["private_holdings"].as_f64().unwrap() - p["balance_sheet"]["debts"].as_f64().unwrap();
         assert!((net - parts).abs() < 0.02);
         assert!(p["upkeep"].is_array());
+        // Risk facts: currencies add up to everything owned, and a fall has a price.
+        let risk = &p["risk"];
+        let total: f64 = risk["currency"]["by_currency"].as_array().unwrap().iter().map(|c| c["percent"].as_f64().unwrap()).sum();
+        assert!((total - 100.0).abs() < 0.5, "{total}");
+        assert!(risk["market"]["if_markets_fall_30_percent"].as_f64().unwrap() > 0.0);
+        assert!(risk["concentration"]["largest_asset"]["name"].is_string());
+        assert!(risk["liquidity"]["hard_to_sell"].as_f64().unwrap() > 0.0, "the example has a startup stake");
         // A year later everything typed by hand is worth asking about again.
         let later = picture(&v, today + chrono::Days::new(365), None);
         let kinds: Vec<&str> = later["upkeep"].as_array().unwrap().iter().map(|u| u["kind"].as_str().unwrap()).collect();

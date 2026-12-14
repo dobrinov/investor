@@ -3,6 +3,13 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.14.0 — 2026-12-14
+
+- Your CFO assesses your risks: money by currency and what a 10% weaker currency would cost, what dominates, what you cannot sell quickly, and what a 30% market fall would cost. The briefing rates each risk low, medium or high against your goals, and "Assess my risks" asks for a full assessment.
+- Before suggesting how to invest, your CFO gets to know you like a careful adviser: goal and horizon, safety net, how you would take a fall, taxes, currencies, costs and what you already hold, a few questions at a time.
+- When a decision hangs on facts outside your books (tax rules, how funds compare, broker terms), your CFO offers a deeper research and comes back with sources.
+- Answers you send while your CFO is still working wait in line and go out as soon as it finishes; the send buttons no longer grey out.
+
 ## 0.13.0 — 2026-12-14
 
 - When your CFO asks you several things, each question gets its own answer box, with choices you can pick. Answer the ones you can, skip the rest, and send them together.
