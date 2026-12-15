@@ -23,6 +23,9 @@ pub const WITHHOLDING_TAX: &str = "Expenses:Taxes:Withholding";
 pub const EMPLOYMENT_INCOME: &str = "Income:Employment";
 /// Income tax kept back before money is paid, e.g. through payroll.
 pub const INCOME_TAX: &str = "Expenses:Taxes:Income";
+/// Gains (credit) and losses (debit) realised when foreign cash is exchanged:
+/// what it brought against what it was booked at.
+pub const FX_RESULT: &str = "Income:CurrencyExchange";
 
 /// An account segment made from a name typed by the user: Latin letters and
 /// digits in upper case, with Bulgarian (and Russian) Cyrillic transliterated
@@ -232,6 +235,22 @@ impl Ledger {
             .filter(|p| p.account == account)
             .filter_map(|p| p.units)
             .sum()
+    }
+
+    /// What `amount` of a cash account's own currency was booked at: its share
+    /// of the account's booked value. All of it when the account is emptied, so
+    /// no value is left behind on a zero balance. None when it holds less.
+    pub fn cost_of(&self, account: &str, amount: Decimal) -> Option<Decimal> {
+        let (held, booked) = self
+            .entries
+            .iter()
+            .flat_map(|e| &e.postings)
+            .filter(|p| p.account == account)
+            .fold((Decimal::ZERO, Decimal::ZERO), |(a, b), p| (a + p.amount.amount, b + p.base));
+        if held <= Decimal::ZERO || amount > held {
+            return None;
+        }
+        Some(if amount == held { booked } else { (booked * amount / held).round_dp(2) })
     }
 
     pub fn contains_fingerprint(&self, fingerprint: &str) -> bool {

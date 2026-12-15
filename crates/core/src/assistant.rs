@@ -153,7 +153,7 @@ pub fn tools(writes: bool) -> Value {
     if writes {
         list.extend([
             json!({ "name": "record_trade", "description": "Records a purchase or sale in the books, exactly like the app's Plan an investment screen. Same fields as preview_trade; preview it first and record only what the person agreed to. For a trade from an investment plan, give its investment and step to tick it off.", "input_schema": schema(trade_properties(), &["side", "broker", "symbol"]) }),
-            json!({ "name": "move_money", "description": "Moves cash between the person's accounts, or brings it in from outside the books, or takes it out. Use it to put money at a broker before a purchase (preview_trade says how much is needed as `deposit`), e.g. from one of their bank accounts. Leave `from` out for new money from outside the books; give `to` as \"outside\" for money taken out. Also records a currency exchange (`received` and `received_currency`), within one account or on the way to another; what it cost against the known rate is booked as an FX cost. A broker the books do not know yet is opened by its first move: first check the names in portfolio (Interactive Brokers is usually IBKR there). Each move is one balanced journal entry, with any fee as an expense.", "input_schema": schema(json!({ "from": { "type": "string", "description": "A broker (e.g. IBKR) or bank account name; omit for new money from outside the books" }, "to": { "type": "string", "description": "A broker or bank account name, or \"outside\" to take money out" }, "amount": { "type": "string", "description": "In `currency`, positive" }, "currency": { "type": "string" }, "received": { "type": "string", "description": "For a currency exchange on the way: how much arrived" }, "received_currency": { "type": "string", "description": "The currency that arrived, e.g. EUR for GBP changed into EUR. `from` and `to` may then be the same account" }, "fee": { "type": "string", "description": "A transfer fee, if any" }, "fee_currency": { "type": "string", "description": "Default `currency`" }, "fee_from": { "type": "string", "description": "The account the fee came out of; default `from`" }, "date": date, "fx_rate": fx }), &["to", "amount", "currency"]) }),
+            json!({ "name": "move_money", "description": "Moves cash between the person's accounts, or brings it in from outside the books, or takes it out. Use it to put money at a broker before a purchase (preview_trade says how much is needed as `deposit`), e.g. from one of their bank accounts. Leave `from` out for new money from outside the books; give `to` as \"outside\" for money taken out. Also records a currency exchange (`received` and `received_currency`), within one account or on the way to another; foreign cash leaves at what it was booked at, and the difference from what arrived is a realised exchange gain or loss (Income:CurrencyExchange); when the money sold is in the base currency, what it cost against the known rate is an FX cost. A broker the books do not know yet is opened by its first move: first check the names in portfolio (Interactive Brokers is usually IBKR there). Each move is one balanced journal entry, with any fee as an expense.", "input_schema": schema(json!({ "from": { "type": "string", "description": "A broker (e.g. IBKR) or bank account name; omit for new money from outside the books" }, "to": { "type": "string", "description": "A broker or bank account name, or \"outside\" to take money out" }, "amount": { "type": "string", "description": "In `currency`, positive" }, "currency": { "type": "string" }, "received": { "type": "string", "description": "For a currency exchange on the way: how much arrived" }, "received_currency": { "type": "string", "description": "The currency that arrived, e.g. EUR for GBP changed into EUR. `from` and `to` may then be the same account" }, "fee": { "type": "string", "description": "A transfer fee, if any" }, "fee_currency": { "type": "string", "description": "Default `currency`" }, "fee_from": { "type": "string", "description": "The account the fee came out of; default `from`" }, "date": date, "fx_rate": fx }), &["to", "amount", "currency"]) }),
             json!({ "name": "add_bank_account", "description": "Adds a bank account kept by hand with its balance; the money counts as cash.", "input_schema": schema(json!({ "name": { "type": "string" }, "currency": { "type": "string" }, "balance": { "type": "string" }, "date": date, "fx_rate": fx }), &["name", "currency", "balance"]) }),
             json!({ "name": "update_bank_balance", "description": "Sets a bank account's whole balance on a date; the books record the difference. Say where it came from or went: from outside the books (a contribution or withdrawal, the default), interest the bank paid, a fee it took, or a transfer from or to another of the person's accounts in the same currency (give that bank or broker as transfer_account; it moves at its booked cost).", "input_schema": schema(json!({ "account": { "type": "string", "description": "The account's name or id (see portfolio)" }, "balance": { "type": "string" }, "from": { "type": "string", "enum": ["outside", "interest", "fees", "transfer"] }, "transfer_account": { "type": "string", "description": "For a transfer: the other bank or broker" }, "date": date, "fx_rate": fx }), &["account", "balance"]) }),
             json!({ "name": "add_debt", "description": "Adds a debt kept by hand, such as a mortgage, car loan or credit card, with what is owed now. It comes off net worth.", "input_schema": schema(json!({ "name": { "type": "string" }, "kind": { "type": "string", "enum": ["mortgage", "car", "personal", "student", "credit_card", "family", "other"] }, "currency": { "type": "string" }, "owed": { "type": "string", "description": "What is still owed, positive" }, "rate": { "type": "string", "description": "Yearly interest rate as a fraction, e.g. 0.069" }, "monthly": { "type": "string", "description": "Regular monthly payment" }, "date": date, "fx_rate": fx }), &["name", "kind", "currency", "owed"]) }),
@@ -665,8 +665,20 @@ fn move_money(v: &mut Vault, args: &Value, env: &Env) -> Result<Value> {
         }
     }
     let fx = decimal(args, "fx_rate")?;
-    let value_out = (sent.amount * rate_for(v, &sent.currency, fx.filter(|_| sent.currency != base))?).round_dp(2);
-    let value_in = if received.currency == sent.currency {
+    // Foreign cash leaves at what it was booked at, so moving or exchanging it
+    // leaves nothing behind and the exchange shows what it gained or lost.
+    let at_cost = from
+        .as_ref()
+        .filter(|_| sent.currency != base)
+        .and_then(|id| v.ledger.cost_of(&cash_account(id, &sent.currency), sent.amount));
+    let value_out = match at_cost {
+        Some(cost) => cost,
+        None => (sent.amount * rate_for(v, &sent.currency, fx.filter(|_| sent.currency != base))?).round_dp(2),
+    };
+    let value_in = if received.currency == sent.currency && at_cost.is_some() && to.is_some() {
+        // The same money in another account keeps its cost.
+        (value_out * received.amount / sent.amount).round_dp(2)
+    } else if received.currency == sent.currency {
         (received.amount * rate_for(v, &received.currency, fx.filter(|_| received.currency != base))?).round_dp(2)
     } else if received.currency == base {
         received.amount
@@ -690,7 +702,10 @@ fn move_money(v: &mut Vault, args: &Value, env: &Env) -> Result<Value> {
     // What the exchange cost (or, when negative, earned) in the base currency.
     let cost = if from.is_some() && to.is_some() { value_out - value_in } else { Decimal::ZERO };
     if !cost.is_zero() {
-        postings.push(Posting::new(FX_COSTS, Money::new(cost, base.clone()), cost));
+        // Against the cost of foreign cash it is a realised exchange gain or loss;
+        // against today's rate it is what the exchange cost.
+        let account = if at_cost.is_some() && received.currency != sent.currency { crate::ledger::FX_RESULT } else { FX_COSTS };
+        postings.push(Posting::new(account, Money::new(cost, base.clone()), cost));
     }
     // Descriptions in the app's own patterns, so they show in the chosen language.
     let name = |id: &String| v.banks.iter().find(|b| &b.id == id).map_or_else(|| id.clone(), |b| b.name.clone());
@@ -1439,6 +1454,22 @@ mod tests {
         assert_eq!(cash(&v, "Assets:Cash:IBKR:USD"), usd - Decimal::from(100));
         assert_eq!(cash(&v, "Assets:Cash:IBKR:EUR"), eur + Decimal::from(88));
         assert_eq!(out["entry"]["postings"].as_array().unwrap().len(), 3, "in, out and the cost");
+        let result = |v: &Vault| v.ledger.balances().get(crate::ledger::FX_RESULT).map(|b| b.base).unwrap_or_default();
+        assert!(!result(&v).is_zero(), "foreign cash leaves at its cost: the difference is a realised exchange result");
+
+        // Exchanging all of it leaves nothing booked on the empty account.
+        let left = cash(&v, "Assets:Cash:IBKR:USD");
+        let booked = v.ledger.balances()["Assets:Cash:IBKR:USD"].base;
+        let before = result(&v);
+        call(
+            &mut v,
+            "move_money",
+            &json!({ "from": "IBKR", "to": "IBKR", "amount": left.to_string(), "currency": "USD", "received": "1", "received_currency": "EUR" }),
+            &env("mv8"),
+        )
+        .unwrap();
+        assert_eq!(v.ledger.balances()["Assets:Cash:IBKR:USD"].base, Decimal::ZERO);
+        assert_eq!(result(&v) - before, booked - Decimal::ONE, "what it was booked at, less what it brought");
 
         call(&mut v, "update_bank_balance", &json!({ "account": "savings account", "balance": "15000" }), &env("b1")).unwrap();
         assert_eq!(bank::balances(&v)[0].balance, Decimal::from(15000));

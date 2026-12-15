@@ -465,7 +465,7 @@ export const pt: Record<Key, string> = {
   'private.outsideProjections': 'Fora das projeções e dos objetivos: o dinheiro fica bloqueado até ser pago.',
   'overview.unrealised': 'Mais-valia não realizada',
   'overview.currencyEffect': "Efeito cambial no dinheiro",
-  'overview.currencyEffectHelp': "O dinheiro em moeda estrangeira conta à taxa de hoje; esta é a diferença face à taxa a que foi registado. Torna-se real quando trocar o dinheiro.",
+  'overview.currencyEffectHelp': "O dinheiro em moeda estrangeira conta à taxa de hoje, face à taxa a que foi registado. O dinheiro já trocado conta com o ganho ou a perda que gerou.",
   'overview.unpriced': 'Posições sem preço: {count} — contadas ao custo',
   'overview.onCost': 'sobre {cost} pagos',
   'overview.pricesNote': 'Os preços vêm dos seus extratos, das suas transações ou do que escreve. A versão para navegador não obtém dados de mercado.',

@@ -52,7 +52,7 @@ pub fn post_events(ledger: &mut Ledger, prices: &mut PriceBook, config: &BrokerC
         record_prices(prices, &ledger.base_currency, &event);
         if let EventKind::PositionSnapshot { instrument, units, cost, .. } = &event.kind {
             let account = ledger::securities_account(&config.broker.account, &instrument.symbol);
-            let builder = EntryBuilder { base: &ledger.base_currency, config, event: &event, lots: &mut lots };
+            let builder = EntryBuilder { base: &ledger.base_currency, config, event: &event, lots: &mut lots, sold_cost: None };
             let cost = builder.to_base(cost).map_err(|message| Error::Import {
                 file: event.source.file.clone(),
                 line: event.source.line,
@@ -65,7 +65,14 @@ pub fn post_events(ledger: &mut Ledger, prices: &mut PriceBook, config: &BrokerC
             }
             continue;
         }
-        let mut builder = EntryBuilder { base: &ledger.base_currency, config, event: &event, lots: &mut lots };
+        // Foreign cash sold in an exchange leaves at what it was booked at.
+        let sold_cost = match &event.kind {
+            EventKind::FxConversion { sold, .. } if sold.currency != ledger.base_currency => {
+                ledger.cost_of(&ledger::cash_account(&config.broker.account, &sold.currency), sold.amount)
+            }
+            _ => None,
+        };
+        let mut builder = EntryBuilder { base: &ledger.base_currency, config, event: &event, lots: &mut lots, sold_cost };
         let Some(entry) = builder.build().map_err(|message| Error::Import {
             file: event.source.file.clone(),
             line: event.source.line,
@@ -177,6 +184,8 @@ struct EntryBuilder<'a> {
     config: &'a BrokerConfig,
     event: &'a Event,
     lots: &'a mut Lots,
+    /// For an exchange of foreign cash: what the cash sold was booked at.
+    sold_cost: Option<Decimal>,
 }
 
 type Built = std::result::Result<Option<JournalEntry>, String>;
@@ -238,6 +247,22 @@ impl EntryBuilder<'_> {
                 *cash.entry(bought.currency.clone()).or_default() += bought.amount;
                 for fee in fees {
                     *cash.entry(fee.amount.currency.clone()).or_default() -= fee.amount.amount;
+                }
+                // Foreign cash sold at its booked cost: the other legs go at the
+                // statement's rate and the difference is a realised exchange result.
+                if let Some(cost) = self.sold_cost.filter(|_| cash.get(&sold.currency) == Some(&-sold.amount)) {
+                    cash.remove(&sold.currency);
+                    postings.push(self.cash(sold.negated(), -cost));
+                    for (currency, amount) in cash {
+                        let money = Money::new(amount, currency);
+                        let base = self.to_base(&money)?;
+                        postings.push(self.cash(money, base));
+                    }
+                    let result = -postings.iter().map(|p| p.base).sum::<Decimal>();
+                    if !result.is_zero() {
+                        postings.push(self.base_posting(ledger::FX_RESULT, result));
+                    }
+                    return self.entry(format!("Convert {sold} to {bought}"), postings);
                 }
                 // Legs are converted at the statement's rate except one, which
                 // takes whatever balances, so no exchange gain or loss is invented.

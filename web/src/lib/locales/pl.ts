@@ -465,7 +465,7 @@ export const pl: Record<Key, string> = {
   'private.outsideProjections': 'Poza prognozami i celami: pieniądze są zablokowane do czasu wypłaty.',
   'overview.unrealised': 'Niezrealizowany zysk',
   'overview.currencyEffect': "Efekt walutowy na gotówce",
-  'overview.currencyEffectHelp': "Gotówka w obcej walucie liczy się po dzisiejszym kursie; to różnica względem kursu z dnia zapisu. Staje się realna, gdy wymienisz pieniądze.",
+  'overview.currencyEffectHelp': "Gotówka w obcej walucie liczy się po dzisiejszym kursie, w porównaniu z kursem z dnia zapisu. Już wymienione pieniądze liczą się z zyskiem lub stratą, jakie przyniosły.",
   'overview.unpriced': 'Pozycje bez ceny: {count} — liczone według kosztu',
   'overview.onCost': 'przy koszcie {cost}',
   'overview.pricesNote': 'Ceny pochodzą z wyciągów, twoich transakcji albo z tego, co wpiszesz. Wersja przeglądarkowa nie pobiera danych rynkowych.',

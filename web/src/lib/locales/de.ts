@@ -465,7 +465,7 @@ export const de: Record<Key, string> = {
   'private.outsideProjections': 'Nicht in Prognosen oder Zielen: Das Geld ist bis zur Auszahlung gebunden.',
   'overview.unrealised': 'Nicht realisierter Gewinn',
   'overview.currencyEffect': "Währungseffekt auf Bargeld",
-  'overview.currencyEffectHelp': "Fremdwährungsguthaben zählt zum heutigen Kurs; das ist der Unterschied zum Kurs bei der Buchung. Er wird real, wenn Sie das Geld umtauschen.",
+  'overview.currencyEffectHelp': "Fremdwährungsguthaben zählt zum heutigen Kurs, verglichen mit dem Kurs bei der Buchung. Bereits umgetauschtes Geld zählt mit dem Gewinn oder Verlust, den es gebracht hat.",
   'overview.unpriced': 'Positionen ohne Kurs: {count} – zum Einstand gezählt',
   'overview.onCost': 'bei {cost} Einstand',
   'overview.pricesNote': 'Kurse stammen aus Ihren Auszügen, Ihren Orders oder Ihren Eingaben. Die Browserversion ruft keine Marktdaten ab.',

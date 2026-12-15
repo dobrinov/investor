@@ -465,7 +465,7 @@ export const nl: Record<Key, string> = {
   'private.outsideProjections': 'Niet in prognoses of doelen: het geld zit vast tot het wordt uitbetaald.',
   'overview.unrealised': 'Ongerealiseerde winst',
   'overview.currencyEffect': "Valuta-effect op contant geld",
-  'overview.currencyEffectHelp': "Contant geld in vreemde valuta telt tegen de koers van vandaag; dit is het verschil met de koers bij boeking. Het wordt echt als je het geld wisselt.",
+  'overview.currencyEffectHelp': "Contant geld in vreemde valuta telt tegen de koers van vandaag, vergeleken met de koers bij boeking. Al gewisseld geld telt mee met de winst of het verlies dat het opleverde.",
   'overview.unpriced': 'Posities zonder koers: {count} — geteld tegen aankoopwaarde',
   'overview.onCost': 'op {cost} betaald',
   'overview.pricesNote': 'Koersen komen uit je afschriften, je transacties of wat je zelf invult. De browserversie haalt geen marktdata op.',

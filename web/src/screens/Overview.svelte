@@ -37,7 +37,8 @@
     return fx ? Number(c.amount) * Number(fx.rate) : Number(c.booked)
   }
   const cash = $derived(s.cash.reduce((sum, c) => sum + inBase(c), 0))
-  const currencyEffect = $derived(cash - cashBooked)
+  // Plus what exchanging foreign cash already gained or lost.
+  const currencyEffect = $derived(cash - cashBooked - total('Income:CurrencyExchange'))
   // Private holdings at the value set by hand, else at cost.
   const open = $derived(s.private.filter((p) => p.open))
   const privately = $derived(open.reduce((sum, p) => sum + Number(p.value ?? p.cost), 0))

@@ -177,3 +177,32 @@ fn history_replaces_a_provisional_opening_balance() {
     ids.dedup();
     assert_eq!(ids.len(), ledger.entries.len(), "entry ids stay unique");
 }
+
+#[test]
+fn ibkr_exchange_of_foreign_cash_is_at_its_cost() {
+    let config = BrokerConfig::from_toml(&repo("brokers/ibkr-flex.toml")).unwrap();
+    let mut ledger = eur_ledger();
+    let mut book = PriceBook::default();
+    let fixture = repo("fixtures/ibkr-flex.csv");
+    import_statement(&mut ledger, &mut book, &config, "ibkr.csv", &fixture).unwrap();
+    let usd = "Assets:Cash:IBKR:USD";
+    let (held, booked) = (cash(&ledger, "USD"), ledger.balances()[usd].base);
+
+    // All the dollars changed back into euros.
+    let header = fixture.lines().find(|l| l.contains("\"TRNT\"") && l.starts_with("\"HEADER\"")).unwrap();
+    let row = fixture.lines().find(|l| l.contains("EUR.USD")).unwrap();
+    let euros = dec("470");
+    let row = row
+        .replace("\"2002\"", "\"2009\"")
+        .replace("2026-01-07", "2026-04-01")
+        .replace("\"-460\"", &format!("\"{euros}\""))
+        .replace("\"-500.02\",\"500.02\"", &format!("\"{held}\",\"-{held}\""))
+        .replace("\"-2\",\"USD\"", "\"0\",\"USD\"")
+        .replace("\"SELL\"", "\"BUY\"");
+    import_statement(&mut ledger, &mut book, &config, "ibkr2.csv", &format!("{header}\n{row}\n")).unwrap();
+
+    let balances = ledger.balances();
+    assert_eq!(cash(&ledger, "USD"), Decimal::ZERO, "{:#?}", ledger.entries.last());
+    assert_eq!(balances[usd].base, Decimal::ZERO, "nothing stays booked on an empty account");
+    assert_eq!(balances["Income:CurrencyExchange"].base, booked - euros, "a realised exchange result");
+}

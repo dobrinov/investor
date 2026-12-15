@@ -3,6 +3,10 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.18.0 — 2026-12-15
+
+- Foreign cash you exchange or move leaves at what it was booked at. The difference from what you get is booked as a realised exchange gain or loss (Income:CurrencyExchange), so an account you empty shows nothing left over. This applies to currency exchanges your CFO records and to those in IBKR statements. The Overview's currency effect on cash includes these realised results.
+
 ## 0.17.0 — 2026-12-15
 
 - A calmer, more consistent design on every main screen. The sidebar shows your file and whether it is saved, and counts what needs you next to Your CFO.

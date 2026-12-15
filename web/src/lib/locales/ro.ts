@@ -465,7 +465,7 @@ export const ro: Record<Key, string> = {
   'private.outsideProjections': 'Nu intră în proiecții sau obiective: banii sunt blocați până la plată.',
   'overview.unrealised': 'Câștig nerealizat',
   'overview.currencyEffect': "Efect valutar asupra numerarului",
-  'overview.currencyEffectHelp': "Numerarul în valută se socotește la cursul de azi; aceasta e diferența față de cursul la care a fost înregistrat. Devine real când schimbi banii.",
+  'overview.currencyEffectHelp': "Numerarul în valută se socotește la cursul de azi, față de cursul la care a fost înregistrat. Banii deja schimbați se socotesc cu câștigul sau pierderea realizate.",
   'overview.unpriced': 'Dețineri fără preț: {count} — luate la cost',
   'overview.onCost': 'la un cost de {cost}',
   'overview.pricesNote': 'Prețurile vin din extrase, din tranzacțiile tale sau din ce introduci tu. Versiunea pentru browser nu descarcă date de piață.',
