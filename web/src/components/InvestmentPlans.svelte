@@ -29,7 +29,7 @@
     return { id: '', side: 'buy', broker: brokers[0] ?? '', symbol: '', units: '', amount: '', currency: '', price: '', when: '', note: '', checked: false }
   }
 
-  function startNew(): void {
+  export function startNew(): void {
     draft = { id: '', name: t('invest.defaultName'), note: '', created: '', steps: [blankStep()] }
     editing = 'new'
     error = ''
@@ -82,59 +82,78 @@
   }
 
   const placed = (p: Investment) => p.steps.filter((x) => x.checked).length
+  // A trade's size in money, when it can be told: the amount, else units at
+  // the planned price. Plans in one currency add up; mixed ones do not.
+  const worth = (x: PlannedTrade) => (x.amount ? Number(x.amount) : x.units && x.price ? Number(x.units) * Number(x.price) : NaN)
+  function money_of(p: Investment): { done: number; total: number; currency: string } | null {
+    const currencies = new Set(p.steps.map((x) => x.currency || base))
+    if (currencies.size !== 1 || p.steps.some((x) => Number.isNaN(worth(x)))) return null
+    return { currency: [...currencies][0], total: p.steps.reduce((sum, x) => sum + worth(x), 0), done: p.steps.filter((x) => x.checked).reduce((sum, x) => sum + worth(x), 0) }
+  }
 </script>
 
-<section class="card plans" aria-labelledby="plans-title">
-  <div class="plans-head">
-    <div>
-      <h2 id="plans-title">{t('invest.title')}</h2>
-      <p class="muted small">{t('invest.intro')}</p>
-    </div>
-    <div class="row">
-      {#if cfoReady}<button class="btn ghost" onclick={() => ask(t('invest.askCfoText'))}>{t('invest.askCfo')}</button>{/if}
-      <button class="btn" onclick={startNew} disabled={editing !== null}>{t('invest.new')}</button>
-    </div>
-  </div>
+<div class="plans">
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   {#if editing === 'new' && draft}
-    {@render editor(draft)}
+    <div class="card">{@render editor(draft)}</div>
   {/if}
 
-  {#if !plans.length && editing !== 'new'}
-    <p class="muted">{t('invest.empty')}</p>
+  {#if !current.length && editing !== 'new'}
+    <section class="card empty">
+      <h2>{t('invest.title')}</h2>
+      <p class="muted">{plans.length ? t('invest.allDone') : t('invest.empty')}</p>
+    </section>
   {/if}
 
   {#each current as p (p.id)}
-    {#if editing === p.id && draft}{@render editor(draft)}{:else}{@render plan(p)}{/if}
+    <div class="card">
+      {#if editing === p.id && draft}{@render editor(draft)}{:else}{@render plan(p)}{/if}
+    </div>
   {/each}
 
   {#if finished.length}
-    <details class="finished">
+    <details class="card finished">
       <summary>{t('invest.doneTitle', { count: finished.length })}</summary>
       {#each finished as p (p.id)}
         {#if editing === p.id && draft}{@render editor(draft)}{:else}{@render plan(p)}{/if}
       {/each}
     </details>
   {/if}
-</section>
+</div>
 
 {#snippet plan(p: Investment)}
+  {@const m = money_of(p)}
+  {@const prices = p.steps.some((x) => x.price)}
+  {@const notes = p.steps.some((x) => x.note)}
   <article class="plan" class:done={!!p.done} aria-label={p.name}>
     <div class="plan-head">
-      <h3>{p.name}</h3>
-      <span class="muted small">
-        {t('invest.created', { date: formatDate(p.created) })} · {t('invest.progress', { done: placed(p), total: p.steps.length })}
-        {#if p.done} · <span class="pill">{t('invest.doneOn', { date: formatDate(p.done) })}</span>{/if}
-      </span>
+      <div class="plan-title">
+        <h2>{p.name}</h2>
+        <span class="muted small">
+          {t('invest.created', { date: formatDate(p.created) })}
+          {#if p.done} · <span class="pill">{t('invest.doneOn', { date: formatDate(p.done) })}</span>{/if}
+        </span>
+      </div>
+      <button class="btn ghost tight" onclick={() => edit(p)} disabled={editing !== null}>{t('invest.edit')}</button>
+      {#if cfoReady}<button class="btn ghost tight" onclick={() => ask(t('invest.askPlanText', { name: p.name }))}>{t('invest.askPlan')}</button>{/if}
     </div>
     {#if p.note}<p class="note">{p.note}</p>{/if}
+    <div class="progress">
+      <div class="progress-line">
+        <strong>{t('invest.progress', { done: placed(p), total: p.steps.length })}</strong>
+        {#if m}<span class="num muted">{t('invest.moneyOf', { done: money(m.done, m.currency), total: money(m.total, m.currency) })}</span>{/if}
+      </div>
+      <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax={p.steps.length} aria-valuenow={placed(p)} aria-label={t('invest.progressLabel')}>
+        <span style:width="{p.steps.length ? (placed(p) / p.steps.length) * 100 : 0}%"></span>
+      </div>
+    </div>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th><span class="sr-only">{t('invest.placed')}</span></th>
-            <th>{t('invest.col.side')}</th><th>{t('invest.col.symbol')}</th><th>{t('invest.col.broker')}</th><th class="right">{t('invest.col.size')}</th><th class="right">{t('invest.col.price')}</th><th>{t('invest.col.when')}</th><th>{t('invest.col.note')}</th><th></th>
+            <th scope="col">{t('invest.placed')}</th>
+            <th>{t('invest.col.side')}</th><th>{t('invest.col.symbol')}</th><th>{t('invest.col.broker')}</th><th class="right">{t('invest.col.size')}</th>{#if prices}<th class="right">{t('invest.col.price')}</th>{/if}<th>{t('invest.col.when')}</th>{#if notes}<th>{t('invest.col.note')}</th>{/if}<th></th>
           </tr>
         </thead>
         <tbody>
@@ -147,9 +166,9 @@
               <td class="num"><Ticker symbol={x.symbol} name={x.name} isin={x.isin} /></td>
               <td>{x.broker}</td>
               <td class="right num">{size(x)}</td>
-              <td class="right num">{x.price ? money(x.price, x.currency || base) : ''}</td>
+              {#if prices}<td class="right num">{x.price ? money(x.price, x.currency || base) : ''}</td>{/if}
               <td class="num">{x.when ? formatDate(x.when) : ''}</td>
-              <td class="muted small">{x.note ?? ''}</td>
+              {#if notes}<td class="muted small">{x.note ?? ''}</td>{/if}
               <td class="right">
                 {#if x.entry}
                   <button class="link small" onclick={() => (app.view = 'ledger')}>{t('invest.recordedAs', { id: x.entry })}</button>
@@ -163,13 +182,11 @@
       </table>
     </div>
     <div class="row actions">
-      <button class="btn ghost tight" onclick={() => edit(p)} disabled={editing !== null}>{t('invest.edit')}</button>
       {#if p.done}
         <button class="btn ghost tight" onclick={() => run(() => savePlan(p, false))} disabled={busy}>{t('invest.reopen')}</button>
       {:else}
         <button class="btn ghost tight" onclick={() => run(() => savePlan(p, true))} disabled={busy}>{t('invest.markDone')}</button>
       {/if}
-      {#if cfoReady}<button class="btn ghost tight" onclick={() => ask(t('invest.askPlanText', { name: p.name }))}>{t('invest.askPlan')}</button>{/if}
       <button class="btn ghost tight danger" onclick={() => remove(p)} disabled={busy}>{t('invest.delete')}</button>
     </div>
   </article>
@@ -214,17 +231,56 @@
 
 <style>
   .plans {
-    margin-bottom: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
   }
-  .plans-head {
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .empty h2 {
+    font-size: 18px;
+  }
+  .empty p {
+    margin: 0;
+  }
+  .plan-title {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-right: auto;
+  }
+  .plan-title h2 {
+    font-size: 18px;
+  }
+  .progress {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 14px 0 6px;
+  }
+  .progress-line {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
+    gap: 4px 12px;
+    font-size: 14px;
   }
-  .plans-head h2 {
-    margin: 0 0 4px;
+  .track {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--line-soft);
+    overflow: hidden;
+  }
+  .track span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    border-radius: 4px;
   }
   .row {
     display: flex;
@@ -232,7 +288,7 @@
     align-items: center;
     gap: 8px;
   }
-  .plan {
+  .finished .plan {
     border-top: 1px solid var(--line);
     margin-top: 14px;
     padding-top: 14px;
@@ -243,11 +299,8 @@
   .plan-head {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 12px;
-  }
-  .plan-head h3 {
-    margin: 0;
+    align-items: center;
+    gap: 8px 10px;
   }
   .note {
     margin: 6px 0 0;
@@ -301,7 +354,7 @@
     flex: 1;
   }
   .finished {
-    margin-top: 14px;
+    padding: 16px 20px;
   }
   .finished summary {
     cursor: pointer;

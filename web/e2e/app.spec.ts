@@ -79,7 +79,7 @@ test('your own AI tool can read the file and record a change you approve', async
   expect(Object.keys(await replies())).toEqual(['1', '2'])
   await page.getByRole('button', { name: 'Approve' }).click()
   await expect.poll(async () => (await replies())[3]?.result?.content[0].text ?? '').toContain('"recorded": true')
-  await expect(page.getByRole('row', { name: /VWCE/ }).getByRole('cell').nth(1)).toHaveText('55')
+  await expect(page.getByRole('row', { name: /VWCE/ }).getByRole('cell').nth(2)).toHaveText('55')
 })
 
 test('the tax screen says what to type into the return, with holdings at year end', async ({ page }) => {
@@ -107,7 +107,7 @@ test('every description the app writes has a translation', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('investor.language', 'bg'))
   await page.goto('/app/#example')
   await page.locator('aside nav').getByRole('button', { name: 'Главна книга' }).click()
-  const lines = await page.locator('main strong').allTextContents()
+  const lines = await page.locator('main th[scope=row] button').allTextContents()
   expect(lines.length).toBeGreaterThan(10)
   const english = lines.filter((l) => /^(Buy|Sell|Deposit|Withdrawal|Dividend|Withholding|Fee|Interest|Convert|Bought|Sold|Opening balance)\b|: (opening balance|balance now|paid|owed)\b/.test(l))
   expect(english).toEqual([])
@@ -334,7 +334,7 @@ test('your CFO offers to do the bookkeeping, and Claude Code records a transfer 
 
   await page.locator('aside nav').getByRole('button', { name: 'Ledger' }).click()
   await page.getByPlaceholder(/filter|search/i).fill('Transfer')
-  await expect(page.getByText('Transfer 500 EUR from Savings account to IBKR')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Transfer 500 EUR from Savings account to IBKR' })).toBeVisible()
   await expect(page.getByText('Transfer fee 2 EUR from Savings account')).toBeVisible()
   await page.getByRole('button', { name: 'Assets:Cash:IBKR:EUR' }).first().click()
   await expect(page.getByRole('heading', { name: 'Assets:Cash:IBKR:EUR' })).toBeVisible()
@@ -412,9 +412,9 @@ test('you can ask your CFO about a journal entry, and it corrects how it is file
   await page.getByRole('button', { name: /Use Claude Code/ }).click()
 
   await page.locator('aside nav').getByRole('button', { name: 'Ledger' }).click()
-  const entry = page.locator('article.entry').first()
-  const id = (await entry.locator('.entry-head .num').first().textContent())!.split(' ')[0]
-  await entry.getByRole('button', { name: 'Ask your CFO' }).click()
+  const entry = page.locator('aside.detail')
+  const id = (await entry.locator('.num').first().textContent())!.split(' ')[0]
+  await entry.getByRole('button', { name: 'Ask your CFO about this entry' }).click()
   await expect(page.getByText(`Explain journal entry ${id}`)).toBeVisible()
   await expect(page.getByText('It is filed as a deposit.')).toBeVisible()
   await page.getByRole('button', { name: 'Approve' }).click()
@@ -424,7 +424,7 @@ test('you can ask your CFO about a journal entry, and it corrects how it is file
 
   await page.locator('aside nav').getByRole('button', { name: 'Ledger' }).click()
   await page.getByPlaceholder(/filter|search/i).fill(id)
-  await expect(page.getByText('Fee 2 EUR')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Fee 2 EUR' })).toBeVisible()
 })
 
 test('you plan an investment as several trades, record them, tick them off and finish the plan', async ({ page }) => {
@@ -655,4 +655,26 @@ test('your CFO proposes plans you compare, adjust and choose, with links that op
   await card.getByRole('button', { name: 'Open the plan' }).click()
   const plan = page.getByRole('article').filter({ hasText: 'Investing the bonus: All at once' })
   await expect(plan.getByText('0 of 3 placed')).toBeVisible()
+})
+
+test('a new bank balance says where the money came from, and the ledger shows the entry beside the list', async ({ page }) => {
+  await page.goto('/app/#example')
+  await page.getByRole('tab', { name: /Banks/ }).click()
+  await page.getByRole('button', { name: 'More for Wise GBP' }).click()
+  await page.getByRole('menuitem', { name: 'Update balance' }).click()
+  await page.getByRole('textbox', { name: 'Balance in GBP' }).fill('2510')
+  const from = page.getByRole('combobox', { name: /Where the .* came from/ })
+  await expect(from.locator('option')).toHaveText(['From outside Investor (money put in)', 'Interest the bank paid'])
+  await from.selectOption({ label: 'Interest the bank paid' })
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: /Where the/ })).toHaveCount(0)
+
+  await page.locator('aside nav').getByRole('button', { name: 'General ledger' }).click()
+  await page.getByRole('button', { name: 'Interest 10 GBP' }).click()
+  const panel = page.getByRole('complementary', { name: 'Interest 10 GBP' })
+  await expect(panel.getByRole('button', { name: 'Income:Interest' })).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Search' }).fill('nothing like this')
+  await expect(page.getByText('No entries match.')).toBeVisible()
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(page.getByRole('button', { name: 'Interest 10 GBP' })).toBeVisible()
 })

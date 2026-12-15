@@ -1,8 +1,8 @@
 use std::str::FromStr;
 
 use chrono::NaiveDate;
-use investor_core::bank::{self, BalanceInput, NewAccount};
-use investor_core::ledger::{CONTRIBUTIONS, OPENING_BALANCES};
+use investor_core::bank::{self, BalanceInput, Funding, NewAccount};
+use investor_core::ledger::{CONTRIBUTIONS, INTEREST_INCOME, OPENING_BALANCES};
 use investor_core::vault::{Settings, Vault};
 use investor_core::{reports, whatif, Currency};
 use rust_decimal::Decimal;
@@ -81,4 +81,34 @@ fn renaming_keeps_the_account_and_its_balance() {
     assert_eq!((b.account.id.as_str(), b.account.name.as_str(), b.balance), ("UBB", "ОББ спестовна", dec("30000")));
     assert!(bank::rename(&mut v, "UBB", "  ").is_err());
     assert!(bank::rename(&mut v, "UBB", "dsk").is_err(), "names stay distinct");
+}
+
+#[test]
+fn a_change_can_be_interest_a_fee_or_a_transfer_at_cost() {
+    let mut v = vault();
+    bank::add(&mut v, &bank("UBB", "EUR", "1000")).unwrap();
+    let interest = bank::set_balance_from(&mut v, "UBB", &balance("i", day(10, 2), "1010"), &Funding::Interest).unwrap().unwrap();
+    assert_eq!((interest.postings[1].account.as_str(), interest.description.as_str()), (INTEREST_INCOME, "Interest 10 EUR"));
+    let fee = bank::set_balance_from(&mut v, "UBB", &balance("f", day(10, 3), "1008"), &Funding::Fees).unwrap().unwrap();
+    assert_eq!((fee.postings[1].account.as_str(), fee.description.as_str()), ("Expenses:Fees:Other", "Fee 2 EUR"));
+    assert!(bank::set_balance_from(&mut v, "UBB", &balance("x", day(10, 4), "1000"), &Funding::Interest).unwrap_err().to_string().contains("interest"));
+    assert!(bank::set_balance_from(&mut v, "UBB", &balance("y", day(10, 4), "1100"), &Funding::Fees).unwrap_err().to_string().contains("fee"));
+
+    // Pounds booked at 1.20 move to another account at 1.20, whatever the rate is now.
+    let mut input = bank("Savings GBP", "GBP", "1000");
+    input.balance.fx_rate = Some(dec("1.20"));
+    input.balance.entry_id = "open-savings".into();
+    bank::add(&mut v, &input).unwrap();
+    let mut other = bank("Wise GBP", "GBP", "0");
+    other.balance.fx_rate = Some(dec("1.15"));
+    other.balance.entry_id = "open-wise".into();
+    bank::add(&mut v, &other).unwrap();
+    let mut moved = balance("t", day(10, 5), "400");
+    moved.fx_rate = Some(dec("1.15"));
+    let t = bank::set_balance_from(&mut v, "WISE-GBP", &moved, &Funding::Transfer { account: "Assets:Cash:SAVINGS-GBP:GBP".into() }).unwrap().unwrap();
+    assert_eq!(t.postings[0].base, dec("480.00"));
+    assert_eq!(t.postings[1].account, "Assets:Cash:SAVINGS-GBP:GBP");
+    assert_eq!(t.description, "Transfer 400 GBP from Savings GBP to Wise GBP");
+    let wrong = Funding::Transfer { account: "Assets:Cash:UBB:EUR".into() };
+    assert!(bank::set_balance_from(&mut v, "WISE-GBP", &balance("u", day(10, 6), "500"), &wrong).is_err());
 }

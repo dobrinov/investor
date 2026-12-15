@@ -34,6 +34,22 @@ pub struct BalanceInput {
     pub fx_rate: Option<Decimal>,
 }
 
+/// Where a change in the balance came from, or went to.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Funding {
+    /// Money from or to an account outside the books: a contribution or a withdrawal.
+    #[default]
+    Outside,
+    /// Interest the bank paid.
+    Interest,
+    /// A fee the bank took.
+    Fees,
+    /// Moved from or to another cash account in the books, in the same currency.
+    /// It moves at what it was booked at, so it is not a sale of the currency.
+    Transfer { account: String },
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewAccount {
     pub name: String,
@@ -56,6 +72,8 @@ pub struct BankBalance {
     pub updated: Option<NaiveDate>,
 }
 
+
+const FEES: &str = "Expenses:Fees:Other";
 
 fn fingerprint(entry_id: &str) -> String {
     format!("{MANUAL}:bank:{entry_id}")
@@ -87,8 +105,24 @@ pub fn add(vault: &mut Vault, input: &NewAccount) -> Result<Option<JournalEntry>
 }
 
 /// Records the balance on a date. Books the difference from the balance the
-/// books already hold; returns `None` when there is none.
+/// books already hold, as money added or taken out; returns `None` when there is none.
 pub fn set_balance(vault: &mut Vault, id: &str, input: &BalanceInput) -> Result<Option<JournalEntry>> {
+    set_balance_from(vault, id, input, &Funding::Outside)
+}
+
+/// What a cash account holds: units of its currency and their booked base value.
+fn holding(vault: &Vault, cash: &str) -> (Decimal, Decimal) {
+    vault.ledger.entries.iter().flat_map(|e| &e.postings).filter(|p| p.account == cash).fold((Decimal::ZERO, Decimal::ZERO), |(a, b), p| (a + p.amount.amount, b + p.base))
+}
+
+/// A cash account's name as people know it: the bank's name, else the broker's.
+fn display(vault: &Vault, cash: &str) -> String {
+    let id = cash.split(':').nth(2).unwrap_or(cash);
+    vault.banks.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| id.to_owned())
+}
+
+/// Records the balance on a date, with where the difference came from or went.
+pub fn set_balance_from(vault: &mut Vault, id: &str, input: &BalanceInput, from: &Funding) -> Result<Option<JournalEntry>> {
     let account = account(vault, id)?;
     if input.balance < Decimal::ZERO {
         return Err(Error::user("bank.negative"));
@@ -116,21 +150,45 @@ pub fn set_balance(vault: &mut Vault, id: &str, input: &BalanceInput) -> Result<
     if rate <= Decimal::ZERO {
         return Err(Error::user("fx.notPositive"));
     }
-    let value = (diff * rate).round_dp(2);
+    let mut value = (diff * rate).round_dp(2);
     let balance = Money::new(input.balance, account.currency.clone());
-    let (other, description) = if opening {
-        (ledger::OPENING_BALANCES, format!("{}: opening balance {balance}", account.name))
-    } else {
-        (ledger::CONTRIBUTIONS, format!("{}: balance now {balance}", account.name))
+    let moved = Money::new(diff.abs(), account.currency.clone());
+    let (other, description) = match from {
+        Funding::Outside if opening => (Posting::new(ledger::OPENING_BALANCES, Money::new(-value, base.clone()), -value), format!("{}: opening balance {balance}", account.name)),
+        Funding::Outside => (Posting::new(ledger::CONTRIBUTIONS, Money::new(-value, base.clone()), -value), format!("{}: balance now {balance}", account.name)),
+        Funding::Interest => {
+            if diff < Decimal::ZERO {
+                return Err(Error::user("bank.interestDown"));
+            }
+            (Posting::new(ledger::INTEREST_INCOME, Money::new(-diff, account.currency.clone()), -value), format!("Interest {moved}"))
+        }
+        Funding::Fees => {
+            if diff > Decimal::ZERO {
+                return Err(Error::user("bank.feeUp"));
+            }
+            (Posting::new(FEES, Money::new(-diff, account.currency.clone()), -value), format!("Fee {moved}"))
+        }
+        Funding::Transfer { account: source } => {
+            let currency = format!(":{}", account.currency);
+            if source == &cash || !source.starts_with("Assets:Cash:") || !source.ends_with(&currency) {
+                return Err(Error::user("bank.transferAccount").arg("currency", &account.currency));
+            }
+            // The money keeps what it was booked at where it comes from, so
+            // moving it between your own accounts makes no currency gain.
+            let giver = if diff > Decimal::ZERO { source.as_str() } else { cash.as_str() };
+            let (units, booked) = holding(vault, giver);
+            if account.currency != base && units > Decimal::ZERO && booked > Decimal::ZERO {
+                value = (diff * booked / units).round_dp(2);
+            }
+            let (a, b) = if diff > Decimal::ZERO { (display(vault, source), account.name.clone()) } else { (account.name.clone(), display(vault, source)) };
+            (Posting::new(source.clone(), Money::new(-diff, account.currency.clone()), -value), format!("Transfer {moved} from {a} to {b}"))
+        }
     };
     let entry = JournalEntry {
         id: String::new(),
         date: input.date,
         description,
-        postings: vec![
-            Posting::new(cash, Money::new(diff, account.currency.clone()), value),
-            Posting::new(other, Money::new(-value, base.clone()), -value),
-        ],
+        postings: vec![Posting::new(cash, Money::new(diff, account.currency.clone()), value), other],
         venue: None,
         source: Some(Source { broker: MANUAL.into(), file: MANUAL.into(), line: 0, fingerprint: fingerprint(&input.entry_id) }),
         notes: vec![],

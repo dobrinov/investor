@@ -3,7 +3,7 @@
   // Bank accounts kept by hand: no statement to import, so the balance is
   // typed in now and then. Their money is cash like a broker's: it fills the
   // emergency fund and counts in net worth and projections.
-  import type { BankAccount } from '../lib/core'
+  import type { BankAccount, Funding } from '../lib/core'
   import { date, decimal, money } from '../lib/format'
   import { t } from '../lib/i18n.svelte'
   import { app } from '../lib/state.svelte'
@@ -51,14 +51,25 @@
 
   // Balance editor
   let editing = $state<string | null>(null)
-  let update = $state({ entry_id: '', date: today, balance: '', fx_rate: '' })
+  let update = $state({ entry_id: '', date: today, balance: '', fx_rate: '', from: 'outside' })
+
+  // Where a change came from or went: outside the books (money put in or
+  // taken out), interest, a fee, or another of your accounts in the currency.
+  const change = (a: BankAccount) => (decimal(update.balance) === '' ? 0 : Number(decimal(update.balance)) - Number(a.balance))
+  const names = $derived(new Map(s.banks.map((b) => [b.id, b.name])))
+  const others = (a: BankAccount) =>
+    s.cash.filter((c) => c.currency === a.currency && c.broker !== a.id).map((c) => ({ account: `Assets:Cash:${c.broker}:${c.currency}`, name: names.get(c.broker) ?? c.broker }))
+  function funding(): Funding {
+    if (update.from.startsWith('transfer:')) return { kind: 'transfer', account: update.from.slice('transfer:'.length) }
+    return { kind: update.from as 'outside' | 'interest' | 'fees' }
+  }
 
   function edit(a: BankAccount): void {
     editing = a.id
     renaming = null
     adding = false
     error = ''
-    update = { entry_id: crypto.randomUUID(), date: today, balance: a.balance, fx_rate: a.currency !== base ? String(Number(rateOf(a.currency) ?? '')) || '' : '' }
+    update = { entry_id: crypto.randomUUID(), date: today, balance: a.balance, fx_rate: a.currency !== base ? String(Number(rateOf(a.currency) ?? '')) || '' : '', from: 'outside' }
   }
 
   async function save(a: BankAccount): Promise<void> {
@@ -69,6 +80,7 @@
         date: update.date,
         balance: decimal(update.balance),
         fx_rate: a.currency !== base && decimal(update.fx_rate) ? decimal(update.fx_rate) : null,
+        from: funding(),
       })
       editing = null
     } catch (e) {
@@ -170,13 +182,23 @@
                   <form onsubmit={(e) => (e.preventDefault(), save(a))}>
                     <label class="field">{t('bank.balanceIn', { currency: a.currency })}<input inputmode="decimal" bind:value={update.balance} required /></label>
                     <label class="field">{t('bank.on')}<input type="date" bind:value={update.date} max={today} required /></label>
-                    {#if a.currency !== base}
+                    {#if change(a) !== 0}
+                      {@const up = change(a) > 0}
+                      <label class="field from">{up ? t('bank.cameFrom', { amount: money(change(a), a.currency) }) : t('bank.wentTo', { amount: money(-change(a), a.currency) })}
+                        <select bind:value={update.from}>
+                          <option value="outside">{up ? t('bank.from.outside') : t('bank.to.outside')}</option>
+                          {#if up}<option value="interest">{t('bank.from.interest')}</option>{:else}<option value="fees">{t('bank.to.fees')}</option>{/if}
+                          {#each others(a) as o (o.account)}<option value="transfer:{o.account}">{up ? t('bank.from.account', { name: o.name }) : t('bank.to.account', { name: o.name })}</option>{/each}
+                        </select>
+                      </label>
+                    {/if}
+                    {#if a.currency !== base && !update.from.startsWith('transfer:')}
                       <label class="field">{t('private.rate', { currency: a.currency, base })}<input inputmode="decimal" bind:value={update.fx_rate} required /></label>
                     {/if}
                     <button class="btn">{t('common.save')}</button>
                     <button type="button" class="btn ghost" onclick={() => (editing = null)}>{t('common.cancel')}</button>
                   </form>
-                  <p class="muted small">{t('bank.updateHint')}</p>
+                  <p class="muted small">{update.from.startsWith('transfer:') && a.currency !== base ? t('bank.transferHint') : t('bank.updateHint')}</p>
                   {#if error}<p class="error" role="alert">{error}</p>{/if}
                 </td>
               </tr>
@@ -241,6 +263,9 @@
   }
   .editor .field {
     width: 180px;
+  }
+  .editor .from {
+    width: min(100%, 320px);
   }
   .editor .wide-name {
     width: min(100%, 320px);

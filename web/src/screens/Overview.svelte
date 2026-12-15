@@ -7,16 +7,13 @@
   import RowMenu from '../components/RowMenu.svelte'
   import Ticker from '../components/Ticker.svelte'
   import { tick } from 'svelte'
-  import type { Valuation } from '../lib/core'
+  import type { Entry, Valuation } from '../lib/core'
   import { date, money, rate as formatRate, units } from '../lib/format'
-  import { t } from '../lib/i18n.svelte'
+  import { i18n, t } from '../lib/i18n.svelte'
   import { app } from '../lib/state.svelte'
   import { available, canLookUp } from '../lib/assistant.svelte'
   import { cfo } from '../lib/cfo.svelte'
-
-  const STALE_DAYS = 7
-  // A loan dearer than this costs more than investing is likely to earn.
-  const HIGH_RATE = 0.06
+  import { ageDays, currenciesNeeded, noticed, STALE_DAYS, type Noticed } from '../lib/noticed'
 
   const s = $derived(app.snapshot!)
   const base = $derived(s.settings.base_currency)
@@ -28,19 +25,18 @@
       .reduce((sum, r) => sum + Number(r.debit) - Number(r.credit), 0)
   }
 
-  const cost = $derived(s.valuations.reduce((sum, v) => sum + Number(v.cost), 0))
   const value = $derived(s.valuations.reduce((sum, v) => sum + Number(v.value ?? v.cost), 0))
-  const unpriced = $derived(s.valuations.filter((v) => v.value === undefined).length)
   const unrealised = $derived(s.valuations.reduce((sum, v) => sum + Number(v.gain ?? 0), 0))
+  const fxRates = $derived(new Map(s.fx))
   // Foreign cash at today's rate (as booked when there is none); the
   // difference from what it was booked at is a currency gain or loss.
   const cashBooked = $derived(total('Assets:Cash'))
-  const cash = $derived(
-    s.cash.reduce((sum, c) => {
-      const fx = c.currency === base ? undefined : new Map(s.fx).get(c.currency)
-      return sum + (c.currency === base ? Number(c.amount) : fx ? Number(c.amount) * Number(fx.rate) : Number(c.booked))
-    }, 0),
-  )
+  const inBase = (c: { currency: string; amount: string; booked: string }): number => {
+    if (c.currency === base) return Number(c.amount)
+    const fx = fxRates.get(c.currency)
+    return fx ? Number(c.amount) * Number(fx.rate) : Number(c.booked)
+  }
+  const cash = $derived(s.cash.reduce((sum, c) => sum + inBase(c), 0))
   const currencyEffect = $derived(cash - cashBooked)
   // Private holdings at the value set by hand, else at cost.
   const open = $derived(s.private.filter((p) => p.open))
@@ -48,27 +44,18 @@
   const contributed = $derived(-total('Equity:Contributions'))
   const opening = $derived(-total('Equity:OpeningBalances'))
   const realised = $derived(-total('Income:CapitalGains'))
-  const dividends = $derived(-total('Income:Dividends'))
+  const dividends = $derived(-total('Income:Dividends') - total('Income:Interest'))
   const fees = $derived(total('Expenses:Fees'))
   const withheld = $derived(total('Expenses:Taxes'))
   const names = $derived(new Map(s.instruments.map((i) => [i.symbol, i])))
   const recent = $derived(s.entries.slice(0, 6))
-  // Coins and bars have their own card; they still count in the totals above.
+  // Coins and bars have their own tab; they still count in the totals above.
   const traded = $derived(s.valuations.filter((v) => v.broker !== 'PHYSICAL'))
   // Coins such as BTC get their own tab and slice of net worth.
   const securities = $derived(traded.filter((v) => !v.crypto))
   const coins = $derived(traded.filter((v) => v.crypto))
   const cryptoValue = $derived(coins.reduce((sum, v) => sum + Number(v.value ?? v.cost), 0))
-
-  // Currencies that need a rate to show values in the base currency.
-  const fxNeeded = $derived(
-    [...new Set([...s.valuations.map((v) => v.quote?.price.currency), ...s.cash.map((c) => c.currency), ...s.private.map((p) => p.currency)])].filter(
-      (c): c is string => !!c && c !== base,
-    ),
-  )
-  const fxRates = $derived(new Map(s.fx))
-
-  const ageDays = (iso: string) => Math.floor((Date.parse(today) - Date.parse(iso)) / 86_400_000)
+  const fxNeeded = $derived(currenciesNeeded(s))
 
   // Net worth and what it is made of.
   const metals = $derived(s.valuations.filter((v) => v.broker === 'PHYSICAL').reduce((sum, v) => sum + Number(v.value ?? v.cost), 0))
@@ -87,48 +74,101 @@
     ].filter((p) => p.amount > 0),
   )
   const percent = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toFixed(1)}%` : '')
+  const signed = (v: number, currency = base) => `${v >= 0 ? '+' : '−'}${money(Math.abs(v), currency)}`
 
-  // Things that need the person, gathered in one place.
-  const attention = $derived([
-    ...traded.flatMap((v) => {
-      if (!v.quote) return [{ id: `p:${v.broker}:${v.symbol}`, text: t('overview.attn.noPrice', { symbol: v.symbol }), action: t('overview.updatePrice'), run: () => fixPrice(v) }]
-      const days = ageDays(v.quote.date)
-      return days > STALE_DAYS ? [{ id: `p:${v.broker}:${v.symbol}`, text: t('overview.attn.stale', { symbol: v.symbol, days }), action: t('overview.updatePrice'), run: () => fixPrice(v) }] : []
-    }),
-    ...s.debts
-      .filter((d) => Number(d.owed) > 0 && d.monthly && d.months_left === undefined)
-      .map((d) => ({ id: `debt-never:${d.id}`, text: t('overview.attn.debtNever', { name: d.name }), action: t('overview.attn.showDebt'), run: () => showDebt() })),
-    ...s.debts
-      .filter((d) => Number(d.owed) > 0 && Number(d.rate ?? 0) >= HIGH_RATE)
-      .map((d) => ({ id: `debt-rate:${d.id}`, text: t('overview.attn.debtRate', { name: d.name, rate: `${+(Number(d.rate) * 100).toFixed(2)}%` }), action: t('overview.attn.showDebt'), run: () => showDebt() })),
-    ...fxNeeded.filter((c) => !fxRates.has(c)).map((c) => ({ id: `fx:${c}`, text: t('overview.attn.noRate', { currency: c }), action: t('overview.attn.addRate'), run: () => fixRate(c) })),
+  // What moved net worth since you started, beyond what you put in.
+  const moved = $derived(
+    [
+      { key: 'investments', label: t('overview.moved.investments'), amount: unrealised + realised, help: '' },
+      { key: 'currency', label: t('overview.currencyEffect'), amount: currencyEffect, help: t('overview.currencyEffectHelp') },
+      { key: 'income', label: t('overview.moved.income'), amount: dividends, help: '' },
+      { key: 'fees', label: t('overview.moved.fees'), amount: -fees, help: '' },
+      { key: 'taxes', label: t('overview.moved.taxes'), amount: -withheld, help: '' },
+    ].filter((m) => m.key === 'investments' || Math.abs(m.amount) >= 0.005),
+  )
+
+  // The oldest price behind the figures, so the date above them is honest.
+  const pricesFrom = $derived(traded.map((v) => v.quote?.date).filter((d): d is string => !!d).sort()[0])
+  const longToday = $derived(new Intl.DateTimeFormat(i18n.lang, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date()))
+
+  // Things that need the person: what the app finds in the books, and what
+  // the CFO's last briefing found risky.
+  const found = $derived(noticed(s))
+  const risks = $derived((cfo.briefing?.risks ?? []).filter((r) => r.level !== 'low'))
+  type Item = { id: string; level: 'high' | 'soon'; text: string; action?: string; run?: () => void }
+  const items = $derived<Item[]>([
+    ...risks.map((r, i): Item => ({ id: `risk:${i}`, level: r.level === 'high' ? 'high' : 'soon', text: r.summary ? `${r.area}: ${r.summary}` : r.area, action: t('overview.seeRisks'), run: openCfo })),
+    ...found.map((n): Item => ({ id: n.id, level: n.level, text: n.text, action: actionFor(n), run: () => runFor(n) })),
   ])
+  let showAll = $state(false)
+  const FEW = 4
+  const shownItems = $derived(showAll ? items : items.slice(0, FEW))
+  // How many months of spending the cash covers: worth saying when all is well.
+  const spending = $derived(Number(s.plan.profile?.monthly_spending ?? 0))
+  const months = $derived(spending > 0 ? Math.floor((cash / spending) * 2) / 2 : 0)
+
+  function actionFor(n: Noticed): string {
+    if (n.kind === 'price') return t('overview.updatePrice')
+    if (n.kind === 'rate') return t('overview.attn.addRate')
+    return t('overview.attn.showDebt')
+  }
+
+  function runFor(n: Noticed): void {
+    if (n.kind === 'price') {
+      const v = traded.find((x) => x.broker === n.broker && x.symbol === n.symbol)
+      if (v) fixPrice(v)
+    } else if (n.kind === 'rate') fixRate(n.currency)
+    else showDebt()
+  }
 
   // With a CFO set up, it can update every old price in one conversation.
-  const oldPrices = $derived([...new Set(attention.filter((a) => a.id.startsWith('p:')).map((a) => a.id.split(':').slice(2).join(':')))])
+  const oldPrices = $derived([...new Set(found.filter((n) => n.kind === 'price').map((n) => (n.kind === 'price' ? n.symbol : '')))])
   const cfoReady = available && !!cfo.settings
 
-  function askCfo(): void {
+  function openCfo(): void {
     app.view = 'cfo'
     window.scrollTo(0, 0)
+  }
+
+  function askCfo(): void {
+    openCfo()
     void cfo.ask(canLookUp(cfo.settings) ? t('cfo.offer.fetchAsk') : t('cfo.offer.pricesAsk', { symbols: oldPrices.join(', ') }))
   }
 
   function fixPrice(v: Valuation): void {
     tab = v.crypto ? 'crypto' : 'securities'
     editPrice(v)
-    void tick().then(() => document.getElementById('holdings-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    void tick().then(() => document.getElementById('owned-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
   function showDebt(): void {
     tab = 'debts'
-    void tick().then(() => document.getElementById('debt-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    void tick().then(() => document.getElementById('owned-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
   function fixRate(currency: string): void {
     editFx(currency)
     void tick().then(() => document.getElementById('cash-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
+
+  // How old a price is, in words.
+  function age(iso: string): string {
+    const days = ageDays(iso, today)
+    if (days <= 0) return t('overview.priceToday')
+    if (days === 1) return t('overview.priceYesterday')
+    return t('overview.priceAge', { days })
+  }
+
+  // What an entry did to cash, when it moved one currency.
+  function cashMove(e: Entry): { amount: number; currency: string } | null {
+    const moves = new Map<string, number>()
+    for (const p of e.postings) if (p.account.startsWith('Assets:Cash')) moves.set(p.amount.currency, (moves.get(p.amount.currency) ?? 0) + Number(p.amount.amount))
+    const nonzero = [...moves].filter(([, a]) => Math.abs(a) >= 0.005)
+    return nonzero.length === 1 ? { currency: nonzero[0][0], amount: nonzero[0][1] } : null
+  }
+
+  // Cash in every account: banks by their name.
+  const bankNames = $derived(new Map(s.banks.map((b) => [b.id, b.name])))
 
   // What you own, one kind at a time.
   type Kind = 'securities' | 'crypto' | 'banks' | 'metals' | 'private' | 'debts'
@@ -187,9 +227,15 @@
   }
 </script>
 
-<header>
-  <h1>{t('nav.overview')}</h1>
-  <p class="muted">{t('overview.subtitle', { currency: base })}</p>
+<header class="page-head">
+  <div class="title">
+    <h1>{t('nav.overview')}</h1>
+    <p class="muted">
+      <span class="first-up">{longToday}</span> · {t('overview.subtitle', { currency: base })}{#if pricesFrom}{' · '}{t('overview.pricesFrom', { date: date(pricesFrom) })}{/if}
+    </p>
+  </div>
+  {#if cfoReady && oldPrices.length}<button class="btn ghost" onclick={askCfo}>{t('overview.attn.cfoPrices')}</button>{/if}
+  {#if cfoReady}<button class="btn" onclick={openCfo}>{t('overview.askCfo')}</button>{/if}
 </header>
 
 {#if s.entries.length === 0}
@@ -203,210 +249,239 @@
   <PrivateHoldings />
   <Debts />
 {:else}
-  <section class="card hero" aria-labelledby="worth-title">
-    <div class="worth">
-      <h2 id="worth-title" class="label">{t('overview.netWorth')}</h2>
-      <span class="value num">{money(worth, base)}</span>
-      {#if putIn > 0}
-        <span class="change" class:loss={growth < 0}>{t('overview.vsPutIn', { amount: `${growth >= 0 ? '+' : ''}${money(growth, base)}`, percent: `${growth >= 0 ? '+' : ''}${percent(growth, putIn)}` })}</span>
-      {/if}
-    </div>
-    <div class="split">
+  <div class="top">
+    <section class="card hero" aria-labelledby="worth-title">
+      <div class="worth">
+        <div class="worth-main">
+          <h2 id="worth-title" class="label">{t('overview.netWorth')}</h2>
+          <span class="value num">{money(worth, base)}</span>
+        </div>
+        {#if putIn > 0}
+          <span class="change" class:loss={growth < 0}>{t('overview.vsPutIn', { amount: signed(growth), percent: `${growth >= 0 ? '+' : ''}${percent(growth, putIn)}` })}</span>
+        {/if}
+      </div>
       {#if parts.length}
-        <div class="bar" role="img" aria-label={parts.map((p) => `${t(`overview.part.${p.key}` as 'overview.part.cash')} ${percent(p.amount, worth)}`).join(', ')}>
-          {#each parts as p (p.key)}<span style="flex: {p.amount}; background: {p.color}"></span>{/each}
-        </div>
-        <div class="legend">
-          {#each parts as p (p.key)}
-            <div><span class="key"><i style="background: {p.color}"></i>{t(`overview.part.${p.key}` as 'overview.part.cash')}</span><span class="num">{money(p.amount, base)}</span></div>
-          {/each}
+        <div class="split">
+          <div class="bar" role="img" aria-label={parts.map((p) => `${t(`overview.part.${p.key}` as 'overview.part.cash')} ${percent(p.amount, worth)}`).join(', ')}>
+            {#each parts as p (p.key)}<span style="flex: {p.amount}; background: {p.color}"></span>{/each}
+          </div>
+          <div class="legend">
+            {#each parts as p (p.key)}
+              <span><i style="background: {p.color}"></i>{t(`overview.part.${p.key}` as 'overview.part.cash')} <span class="num">{money(p.amount, base)}</span></span>
+            {/each}
+          </div>
+          <dl class="muted put-in">
+            <div><dt>{t('overview.putIn')}</dt><dd class="num">{money(putIn, base)}</dd></div>
+            {#if owed > 0}<div><dt>{t('overview.owed')}</dt><dd class="num">−{money(owed, base)}</dd></div>{/if}
+          </dl>
         </div>
       {/if}
-      <dl class="facts">
-        <div><dt>{t('overview.unrealised')}</dt><dd class="num" class:loss={unrealised < 0}>{unrealised >= 0 ? '+' : ''}{money(unrealised, base)}</dd></div>
-        {#if Math.abs(currencyEffect) >= 0.005}<div title={t('overview.currencyEffectHelp')}><dt>{t('overview.currencyEffect')}</dt><dd class="num" class:loss={currencyEffect < 0}>{currencyEffect >= 0 ? '+' : ''}{money(currencyEffect, base)}</dd></div>{/if}
-        <div><dt>{t('overview.putIn')}</dt><dd class="num">{money(putIn, base)}</dd></div>
-        {#if owed > 0}<div><dt>{t('overview.owed')}</dt><dd class="num">−{money(owed, base)}</dd></div>{/if}
-        <div><dt>{t('overview.realised')}</dt><dd class="num">{money(realised, base)}</dd></div>
-        <div><dt>{t('overview.dividendsLabel')}</dt><dd class="num">{money(dividends, base)}</dd></div>
-      </dl>
-    </div>
-  </section>
+      <div class="moved">
+        <h3>{t('overview.moved')}</h3>
+        <dl class="tiles">
+          {#each moved as m (m.key)}
+            <div title={m.help || undefined}><dt>{m.label}</dt><dd class="num" class:loss={m.amount < 0} class:up={m.amount > 0}>{signed(m.amount)}</dd></div>
+          {/each}
+        </dl>
+      </div>
+    </section>
 
-  {#if attention.length}
-    <section class="attention" aria-labelledby="attention-title">
-      <div class="attention-head">
-        <h2 id="attention-title">{t('overview.attention')} <span class="count num">{attention.length}</span></h2>
-        {#if cfoReady && oldPrices.length}<button class="btn small-btn" onclick={askCfo}>{t('overview.attn.cfoPrices')}</button>{/if}
+    <section class="card noticed" aria-labelledby="noticed-title">
+      <div class="noticed-head">
+        <h2 id="noticed-title">{t('overview.noticed')}</h2>
+        {#if items.length}<span class="pill plain num">{items.length}</span>{/if}
       </div>
       <ul>
-        {#each attention as item (item.id)}
-          <li><span>{item.text}</span><button class="btn ghost warn-btn" onclick={item.run}>{item.action}</button></li>
+        {#each shownItems as item (item.id)}
+          <li class:high={item.level === 'high'}>
+            <span class="chip {item.level}">{t(`overview.level.${item.level}`)}</span>
+            <p>{item.text}</p>
+            {#if item.run}<button class="btn ghost small-btn" onclick={item.run}>{item.action}</button>{/if}
+          </li>
         {/each}
+        {#if !items.length || (months > 0 && items.length < FEW)}
+          <li>
+            <span class="chip fine">{t('overview.level.fine')}</span>
+            <p>{months > 0 ? t('overview.covers', { months: new Intl.NumberFormat(i18n.lang).format(months) }) : t('overview.allFine')}</p>
+          </li>
+        {/if}
       </ul>
+      {#if items.length > FEW}
+        <button class="link" onclick={() => (showAll = !showAll)}>{showAll ? t('overview.showFewer') : t('overview.showAll', { count: items.length })}</button>
+      {/if}
     </section>
-  {/if}
-
-  <div class="owned">
-    <h2>{t('overview.owned')}</h2>
-    <div class="tabs" role="tablist" aria-label={t('overview.tabs')}>
-      {#each kinds as kind (kind.id)}
-        <button role="tab" id="tab-{kind.id}" aria-selected={tab === kind.id} aria-controls="panel-{kind.id}" onclick={() => (tab = kind.id)}>
-          {t(`overview.tab.${kind.id}` as 'overview.tab.banks')}<span class="num tab-count">{kind.count}</span>
-        </button>
-      {/each}
-    </div>
   </div>
 
-  <div role="tabpanel" id="panel-{tab}" aria-labelledby="tab-{tab}" class="panel">
-  {#if tab === 'securities' || tab === 'crypto'}
-  <section class="card" aria-labelledby="holdings-title">
-    <h2 id="holdings-title">{tab === 'crypto' ? t('overview.tab.crypto') : t('overview.holdings')}</h2>
-    <p class="muted small">{t('overview.pricesNote')}</p>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>{t('common.instrument')}</th><th class="right">{t('common.units')}</th>
-            <th class="right">{t('overview.cost', { currency: base })}</th><th>{t('overview.price')}</th>
-            <th class="right">{t('overview.value', { currency: base })}</th><th class="right">{t('overview.gain')}</th><th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each shown as v (v.broker + v.symbol)}
-            {@const key = `${v.broker}:${v.symbol}`}
-            <tr>
-              <td><strong class="num">{#if v.broker === 'PHYSICAL'}{v.symbol}{:else}<Ticker symbol={v.symbol} />{/if}</strong><span class="muted sub-line">{[names.get(v.symbol)?.name, v.broker].filter(Boolean).join(' · ')}</span></td>
-              <td class="right num">{units(v.units)}</td>
-              <td class="right num">{money(v.cost)}</td>
-              <td>
-                {#if v.quote}
-                  <span class="num">{money(v.quote.price.amount, v.quote.price.currency)}</span>
-                  {#if ageDays(v.quote.date) > STALE_DAYS}<span class="pill warn sub-pill">{t('overview.stale')}</span>{:else}<span class="muted sub-line">{date(v.quote.date)} · {t(`source.${v.quote.source}`)}</span>{/if}
-                {:else}
-                  <span class="pill warn">{t('overview.noPrice')}</span>
-                {/if}
-              </td>
-              <td class="right num">{v.value !== undefined ? money(v.value) : v.missing_fx ? t('overview.needsRate') : '—'}</td>
-              <td class="right num" class:loss={Number(v.gain ?? 0) < 0}>{v.gain !== undefined ? money(v.gain) : ''}</td>
-              <td class="right">
-                <RowMenu
-                  label={t('common.moreFor', { name: v.symbol })}
-                  items={[
-                    { label: t('overview.updatePrice'), run: () => editPrice(v) },
-                    { label: t('overview.trade'), run: () => (app.view = 'trade') },
-                    { label: t('overview.inLedger'), run: () => (app.view = 'ledger') },
-                  ]}
-                />
-              </td>
-            </tr>
-            {#if editing === key}
-              <tr class="editor">
-                <td colspan="7">{@render priceForm(v)}</td>
-              </tr>
-            {/if}
-          {:else}
-            <tr><td colspan="7" class="muted">{t('overview.noHoldings')}</td></tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-
-    <!-- On a phone the table becomes rows: what you hold, its value and gain. -->
-    <ul class="holding-list">
-      {#each shown as v (v.broker + v.symbol)}
-        <li>
-          <button class="holding" aria-expanded={editing === `${v.broker}:${v.symbol}`} onclick={() => (editing === `${v.broker}:${v.symbol}` ? (editing = null) : editPrice(v))}>
-            <span class="what">
-              <strong class="num">{v.symbol}</strong>
-              <span class="muted">{units(v.units)} · {v.broker} · {#if v.quote}{money(v.quote.price.amount, v.quote.price.currency)} {date(v.quote.date)}{:else}{t('overview.noPrice')}{/if}</span>
-            </span>
-            <span class="worth num">
-              <span>{v.value !== undefined ? money(v.value, base) : v.missing_fx ? t('overview.needsRate') : money(v.cost, base)}</span>
-              {#if v.gain !== undefined}<span class="gain" class:loss={Number(v.gain) < 0}>{Number(v.gain) >= 0 ? '+' : ''}{money(v.gain, base)}</span>{/if}
-            </span>
+  <section class="card owned" aria-labelledby="owned-title">
+    <div class="owned-head">
+      <h2 id="owned-title">{t('overview.owned')}</h2>
+      <div class="tabs" role="tablist" aria-label={t('overview.tabs')}>
+        {#each kinds as kind (kind.id)}
+          <button role="tab" id="tab-{kind.id}" aria-selected={tab === kind.id} aria-controls="panel-{kind.id}" onclick={() => (tab = kind.id)}>
+            {t(`overview.tab.${kind.id}` as 'overview.tab.banks')}<span class="num tab-count">{kind.count}</span>
           </button>
-          {#if editing === `${v.broker}:${v.symbol}`}<div class="editor-block">{@render priceForm(v)}</div>{/if}
-        </li>
+        {/each}
+      </div>
+    </div>
+
+    <div role="tabpanel" id="panel-{tab}" aria-labelledby="tab-{tab}" class="panel">
+      {#if tab === 'securities' || tab === 'crypto'}
+        <h3 id="holdings-title" class="sr-only">{tab === 'crypto' ? t('overview.tab.crypto') : t('overview.holdings')}</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{t('common.instrument')}</th><th scope="col">{t('trade.broker')}</th><th scope="col" class="right">{t('common.units')}</th>
+                <th scope="col" class="right">{t('overview.cost', { currency: base })}</th><th scope="col" class="right">{t('overview.price')}</th>
+                <th scope="col" class="right">{t('overview.value', { currency: base })}</th><th scope="col" class="right">{t('overview.gain')}</th><td></td>
+              </tr>
+            </thead>
+            <tbody>
+              {#each shown as v (v.broker + v.symbol)}
+                {@const key = `${v.broker}:${v.symbol}`}
+                <tr>
+                  <td><strong class="num">{#if v.broker === 'PHYSICAL'}{v.symbol}{:else}<Ticker symbol={v.symbol} />{/if}</strong>{#if names.get(v.symbol)?.name}<span class="muted sub-line">{names.get(v.symbol)?.name}</span>{/if}</td>
+                  <td>{v.broker}</td>
+                  <td class="right num">{units(v.units)}</td>
+                  <td class="right num">{money(v.cost)}</td>
+                  <td class="right">
+                    {#if v.quote}
+                      <span class="num">{money(v.quote.price.amount, v.quote.price.currency)}</span>
+                      <span class="sub-line age" class:stale={ageDays(v.quote.date, today) > STALE_DAYS} title="{date(v.quote.date)} · {t(`source.${v.quote.source}`)}">{age(v.quote.date)}</span>
+                    {:else}
+                      <span class="pill warn">{t('overview.noPrice')}</span>
+                    {/if}
+                  </td>
+                  <td class="right num">{v.value !== undefined ? money(v.value) : v.missing_fx ? t('overview.needsRate') : '—'}</td>
+                  <td class="right num" class:loss={Number(v.gain ?? 0) < 0} class:up={Number(v.gain ?? 0) > 0}>{v.gain !== undefined ? signed(Number(v.gain)) : ''}</td>
+                  <td class="right">
+                    <RowMenu
+                      label={t('common.moreFor', { name: v.symbol })}
+                      items={[
+                        { label: t('overview.updatePrice'), run: () => editPrice(v) },
+                        { label: t('overview.trade'), run: () => (app.view = 'trade') },
+                        { label: t('overview.inLedger'), run: () => (app.view = 'ledger') },
+                      ]}
+                    />
+                  </td>
+                </tr>
+                {#if editing === key}
+                  <tr class="editor">
+                    <td colspan="8">{@render priceForm(v)}</td>
+                  </tr>
+                {/if}
+              {:else}
+                <tr><td colspan="8" class="muted">{t('overview.noHoldings')}</td></tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        <p class="muted small">{t('overview.pricesNote')}</p>
+
+        <!-- On a phone the table becomes rows: what you hold, its value and gain. -->
+        <ul class="holding-list">
+          {#each shown as v (v.broker + v.symbol)}
+            <li>
+              <button class="holding" aria-expanded={editing === `${v.broker}:${v.symbol}`} onclick={() => (editing === `${v.broker}:${v.symbol}` ? (editing = null) : editPrice(v))}>
+                <span class="what">
+                  <strong class="num">{v.symbol}</strong>
+                  <span class="muted">{units(v.units)} · {v.broker} · {#if v.quote}{money(v.quote.price.amount, v.quote.price.currency)} · {age(v.quote.date)}{:else}{t('overview.noPrice')}{/if}</span>
+                </span>
+                <span class="worth-cell num">
+                  <span>{v.value !== undefined ? money(v.value, base) : v.missing_fx ? t('overview.needsRate') : money(v.cost, base)}</span>
+                  {#if v.gain !== undefined}<span class="gain" class:loss={Number(v.gain) < 0}>{signed(Number(v.gain))}</span>{/if}
+                </span>
+              </button>
+              {#if editing === `${v.broker}:${v.symbol}`}<div class="editor-block">{@render priceForm(v)}</div>{/if}
+            </li>
+          {:else}
+            <li class="muted">{t('overview.noHoldings')}</li>
+          {/each}
+        </ul>
+
+        {#snippet priceForm(v: Valuation)}
+          <form class="price-form" onsubmit={(e) => (e.preventDefault(), savePrice(v.symbol))}>
+            <label class="field">{t('overview.pricePer', { symbol: v.symbol })}<input inputmode="decimal" bind:value={price} required /></label>
+            <label class="field">{t('overview.currency')}<input bind:value={priceCurrency} maxlength="3" required /></label>
+            <label class="field">{t('common.date')}<input type="date" bind:value={priceDate} max={today} required /></label>
+            <button class="btn">{t('common.save')}</button>
+            <button type="button" class="btn ghost" onclick={() => (editing = null)}>{t('common.cancel')}</button>
+          </form>
+          {#if error}<p class="error" role="alert">{error}</p>{/if}
+        {/snippet}
+      {:else if tab === 'banks'}
+        <BankAccounts />
+      {:else if tab === 'metals'}
+        <PhysicalMetals />
+      {:else if tab === 'private'}
+        <PrivateHoldings />
       {:else}
-        <li class="muted">{t('overview.noHoldings')}</li>
-      {/each}
-    </ul>
+        <Debts />
+      {/if}
+    </div>
   </section>
-
-  {#snippet priceForm(v: Valuation)}
-    <form class="price-form" onsubmit={(e) => (e.preventDefault(), savePrice(v.symbol))}>
-      <label class="field">{t('overview.pricePer', { symbol: v.symbol })}<input inputmode="decimal" bind:value={price} required /></label>
-      <label class="field">{t('overview.currency')}<input bind:value={priceCurrency} maxlength="3" required /></label>
-      <label class="field">{t('common.date')}<input type="date" bind:value={priceDate} max={today} required /></label>
-      <button class="btn">{t('common.save')}</button>
-      <button type="button" class="btn ghost" onclick={() => (editing = null)}>{t('common.cancel')}</button>
-    </form>
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {/snippet}
-
-  {:else if tab === 'banks'}
-    <BankAccounts />
-  {:else if tab === 'metals'}
-    <PhysicalMetals />
-  {:else if tab === 'private'}
-    <PrivateHoldings />
-  {:else}
-    <Debts />
-  {/if}
-  </div>
 
   <div class="row">
     <section class="card" aria-labelledby="cash-title">
-      <h2 id="cash-title">{t('overview.cash')}</h2>
-      <table>
-        <tbody>
-          {#each s.cash.filter((c) => !s.banks.some((a) => a.id === c.broker)) as c (c.broker + c.currency)}
-            <tr><td>{c.broker}</td><td class="right num">{money(c.amount, c.currency)}</td></tr>
-          {:else}
-            <tr><td class="muted">{t('overview.noCash')}</td></tr>
-          {/each}
-        </tbody>
-      </table>
-
-      {#if fxNeeded.length}
-        <h3 class="sub">{t('overview.rates', { currency: base })}</h3>
-        <table class="rates">
+      <h2 id="cash-title">{t('overview.cashRates')}</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th scope="col">{t('overview.account')}</th><th scope="col" class="right">{t('overview.balance')}</th><th scope="col" class="right">{t('overview.inBase', { currency: base })}</th></tr>
+          </thead>
           <tbody>
-            {#each fxNeeded as c (c)}
-              {@const fx = fxRates.get(c)}
+            {#each s.cash as c (c.broker + c.currency)}
               <tr>
-                <td class="num">1 {c}</td>
-                <td><span class="num">{fx ? `${formatRate(fx.rate)} ${base}` : '—'}</span> <span class="muted small-inline rate-meta">{fx ? `${date(fx.date)} · ${t(`source.${fx.source}`)}` : ''}</span></td>
-                <td class="right"><button class="btn ghost small-btn" onclick={() => editFx(c)}>{t('overview.updateRate')}</button></td>
+                <th scope="row" class="acct">{bankNames.get(c.broker) ?? `${c.broker} · ${c.currency}`}</th>
+                <td class="right num">{money(c.amount, c.currency)}</td>
+                <td class="right num">{c.currency === base || fxRates.has(c.currency) ? money(inBase(c), base) : t('overview.needsRate')}</td>
               </tr>
-              {#if editingFx === c}
-                <tr class="editor">
-                  <td colspan="3">
-                    <form onsubmit={(e) => (e.preventDefault(), saveFx(c))}>
-                      <label class="field">{t('overview.rateFor', { currency: c, base })}<input inputmode="decimal" bind:value={rate} required /></label>
-                      <label class="field">{t('common.date')}<input type="date" bind:value={rateDate} max={today} required /></label>
-                      <button class="btn">{t('common.save')}</button>
-                      <button type="button" class="btn ghost" onclick={() => (editingFx = null)}>{t('common.cancel')}</button>
-                    </form>
-                    {#if error}<p class="error" role="alert">{error}</p>{/if}
-                  </td>
-                </tr>
-              {/if}
+            {:else}
+              <tr><td colspan="3" class="muted">{t('overview.noCash')}</td></tr>
             {/each}
           </tbody>
         </table>
+      </div>
+
+      {#if fxNeeded.length}
+        <h3 class="sub">{t('overview.rates', { currency: base })}</h3>
+        <ul class="rates">
+          {#each fxNeeded as c (c)}
+            {@const fx = fxRates.get(c)}
+            <li>
+              <span class="num rate-line">1 {c} = {fx ? `${formatRate(fx.rate)} ${base}` : '—'}</span>
+              {#if fx}<span class="muted small-inline">{t(`source.${fx.source}`)}, {date(fx.date)}</span>{/if}
+              <button class="link" onclick={() => editFx(c)}>{t('overview.updateRate')}</button>
+            </li>
+            {#if editingFx === c}
+              <li class="editor-block">
+                <form class="price-form" onsubmit={(e) => (e.preventDefault(), saveFx(c))}>
+                  <label class="field">{t('overview.rateFor', { currency: c, base })}<input inputmode="decimal" bind:value={rate} required /></label>
+                  <label class="field">{t('common.date')}<input type="date" bind:value={rateDate} max={today} required /></label>
+                  <button class="btn">{t('common.save')}</button>
+                  <button type="button" class="btn ghost" onclick={() => (editingFx = null)}>{t('common.cancel')}</button>
+                </form>
+                {#if error}<p class="error" role="alert">{error}</p>{/if}
+              </li>
+            {/if}
+          {/each}
+        </ul>
       {/if}
     </section>
 
     <section class="card" aria-labelledby="recent-title">
       <div class="head">
         <h2 id="recent-title">{t('overview.recent')}</h2>
-        <button class="btn ghost" onclick={() => (app.view = 'ledger')}>{t('overview.allEntries')}</button>
+        <button class="link" onclick={() => (app.view = 'ledger')}>{t('overview.allEntries')}</button>
       </div>
       <ul class="recent">
         {#each recent as e (e.id)}
-          <li><span class="muted num">{date(e.date)}</span><span>{describe(e.description)}</span></li>
+          {@const move = cashMove(e)}
+          <li>
+            <span class="muted num when">{date(e.date)}</span>
+            <span class="what-e">{describe(e.description)}</span>
+            {#if move}<span class="num" class:up={move.amount > 0}>{signed(move.amount, move.currency)}</span>{/if}
+          </li>
         {/each}
       </ul>
     </section>
@@ -414,27 +489,40 @@
 {/if}
 
 <style>
-  header {
+  .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .title {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    margin-right: auto;
+  }
+  .title p {
+    margin: 0;
+    font-size: 14px;
+  }
+  .first-up {
+    display: inline-block;
+  }
+  .first-up::first-letter {
+    text-transform: uppercase;
   }
   h1 {
-    font-size: 28px;
+    font-size: 26px;
   }
   h2 {
-    font-size: 18px;
-  }
-  header p {
-    margin: 0;
+    font-size: 16px;
   }
   .small {
     font-size: 13px;
-    margin: 6px 0 12px;
+    margin: 10px 0 0;
   }
   .small-inline {
     font-size: 12px;
-    white-space: nowrap;
   }
   .empty {
     display: flex;
@@ -448,264 +536,344 @@
     max-width: 560px;
     line-height: 1.55;
   }
-  .hero {
+  .top {
     display: flex;
     flex-wrap: wrap;
-    gap: 24px 40px;
-    padding: 28px;
+    gap: 20px;
+    align-items: stretch;
   }
-  .hero .worth {
-    flex: 1 1 260px;
+  .hero {
+    flex: 2 1 560px;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-    text-align: left;
+    gap: 20px;
+    padding: 24px;
+  }
+  .worth {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px 24px;
+  }
+  .worth-main {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
   .label {
-    margin: 0;
-    font-size: 14px;
-    font-weight: 600;
+    font-size: 13px;
     color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
   }
   .value {
     font-size: 44px;
     font-weight: 500;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
     line-height: 1.1;
   }
   .change {
     font-size: 15px;
-    font-weight: 500;
+    font-weight: 600;
     color: var(--gain);
+    padding-bottom: 8px;
   }
   .split {
-    flex: 2 1 420px;
-    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    justify-content: center;
+    gap: 10px;
   }
   .bar {
     display: flex;
     gap: 2px;
     height: 14px;
-    border-radius: 999px;
+    border-radius: 7px;
     overflow: hidden;
   }
   .bar span {
     min-width: 4px;
   }
   .legend {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-    gap: 12px;
-    font-size: 14px;
-  }
-  .legend div {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .key {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--ink-2);
-  }
-  .key i {
-    width: 10px;
-    height: 10px;
-    border-radius: 3px;
-  }
-  .legend .num {
-    font-size: 16px;
-  }
-  .facts {
-    margin: 0;
-    padding-top: 14px;
-    border-top: 1px solid var(--line-soft);
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-    gap: 12px;
-    font-size: 13px;
-  }
-  .facts dt {
-    color: var(--muted);
-  }
-  .facts dd {
-    margin: 2px 0 0;
-    font-size: 15px;
-    color: var(--ink);
-  }
-  .attention {
-    background: var(--warn-soft);
-    border: 1px solid var(--warn-line);
-    border-radius: 12px;
-    overflow: hidden;
-  }
-  .attention h2 {
-    margin: 0;
-    padding: 14px 20px 8px;
-    font-size: 15px;
-    color: var(--warn-ink);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .attention-head {
     display: flex;
     flex-wrap: wrap;
+    gap: 8px 28px;
+    font-size: 14px;
+    color: var(--ink-2);
+  }
+  .legend > span {
+    display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
-    padding-right: 20px;
   }
-  .attention-head .btn {
-    margin-top: 6px;
+  .legend i {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
   }
-  .count {
-    padding: 0 8px;
-    border-radius: 999px;
-    background: var(--warn);
-    color: var(--surface);
-    font-size: 12px;
+  .put-in {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 20px;
+    font-size: 13px;
   }
-  .attention ul {
+  .put-in div {
+    display: flex;
+    gap: 6px;
+  }
+  .put-in dd {
+    margin: 0;
+    color: var(--ink-2);
+  }
+  .moved {
+    border-top: 1px solid var(--line-soft);
+    padding-top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .moved h3 {
+    font-size: 14px;
+  }
+  .tiles {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+  }
+  .tiles div {
+    background: var(--surface-2);
+    border-radius: 8px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .tiles dt {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .tiles dd {
+    margin: 0;
+    font-size: 18px;
+  }
+  .up {
+    color: var(--gain);
+  }
+  .loss {
+    color: var(--warn);
+  }
+  .noticed {
+    flex: 1 1 300px;
+    min-width: 0;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .noticed-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .noticed-head h2 {
+    margin-right: auto;
+  }
+  .noticed ul {
     list-style: none;
     margin: 0;
     padding: 0;
-  }
-  .attention li {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-    padding: 10px 20px;
-    border-top: 1px solid var(--warn-line);
-    font-size: 15px;
+    flex-direction: column;
+    gap: 10px;
   }
-  .attention li span {
-    flex: 1 1 280px;
+  .noticed li {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
   }
-  .warn-btn {
-    min-height: 40px;
+  .noticed li.high {
     border-color: var(--warn-line);
-    color: var(--warn-ink);
+    background: var(--warn-soft);
   }
-  .warn-btn:hover {
+  .noticed li p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .chip {
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: 10px;
+    padding: 2px 8px;
+  }
+  .chip.high {
+    color: var(--warn-ink);
     background: var(--warn-tint);
   }
+  .chip.soon {
+    color: var(--accent-strong);
+    background: var(--accent-tint);
+  }
+  .chip.fine {
+    color: var(--ink-2);
+    background: var(--line-soft);
+  }
+  .link {
+    align-self: flex-start;
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--accent);
+    font: 500 14px var(--sans);
+    cursor: pointer;
+  }
+  .link:hover {
+    color: var(--accent-strong);
+    text-decoration: underline;
+  }
   .owned {
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .owned-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px 20px;
-    margin-top: 8px;
+    gap: 12px;
   }
-  .owned h2 {
-    margin: 0;
-    font-size: 20px;
+  .owned-head h2 {
+    margin-right: auto;
   }
   .tabs {
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
-    padding: 4px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 10px;
+    padding: 3px;
+    background: var(--surface-2);
+    border: 1px solid var(--line-soft);
+    border-radius: 8px;
   }
   .tabs button {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    min-height: 38px;
-    padding: 0 14px;
+    min-height: 34px;
+    padding: 0 12px;
     border: 0;
-    border-radius: 7px;
+    border-radius: 6px;
     background: none;
     color: var(--ink-2);
-    font: 500 14px var(--sans);
+    font: 13px var(--sans);
     cursor: pointer;
   }
   .tabs button:hover {
-    background: var(--surface-2);
+    background: var(--surface);
   }
   .tabs button[aria-selected='true'] {
-    background: var(--accent-tint);
-    color: var(--accent-strong);
+    background: var(--surface);
+    color: var(--ink);
     font-weight: 600;
+    box-shadow: 0 1px 2px rgb(17 24 33 / 0.12);
   }
   .tab-count {
     font-size: 12px;
     color: var(--muted);
   }
-  .panel {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    margin-top: -8px;
+  /* The other kinds bring their own card; inside this one it would double up. */
+  .panel > :global(.card) {
+    border: 0;
+    padding: 0;
+    background: none;
   }
   .sub-line {
     display: block;
     font-size: 13px;
   }
-  .sub-pill {
-    display: table;
-    margin-top: 2px;
+  .age {
+    font-size: 12px;
+    color: var(--muted);
   }
-  .loss {
-    color: var(--warn);
+  .age.stale {
+    color: var(--warn-ink);
   }
   .small-btn {
     white-space: nowrap;
-    min-height: 36px;
-    padding: 0 12px;
-    font-size: 13px;
+    min-height: 40px;
+    padding: 0 14px;
   }
   .editor td {
     background: var(--surface-2);
   }
-  /* The rate's date and source go under it, so the row fits a narrow card. */
-  .rate-meta {
-    display: block;
-  }
-  .editor form,
   .price-form {
     display: flex;
     flex-wrap: wrap;
     gap: 12px;
     align-items: flex-end;
   }
-  .price-form .field,
-  .editor .field {
+  .price-form .field {
     width: 160px;
   }
   .row {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
     gap: 20px;
-    align-items: flex-start;
+    align-items: start;
   }
-  .row > * {
-    flex: 1 1 320px;
+  .row .card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 20px 24px;
     min-width: 0;
   }
-  .row h2 {
-    margin-bottom: 8px;
+  th.acct {
+    font: 500 14px var(--sans);
+    color: var(--ink);
+    text-transform: none;
+    letter-spacing: 0;
+    border-bottom-color: var(--line-soft);
   }
   .sub {
     font-size: 14px;
-    margin: 16px 0 4px;
+  }
+  .rates {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .rates li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .rate-line {
+    color: var(--ink);
+  }
+  .rates li.editor-block {
+    display: block;
   }
   .head {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 12px;
-    margin-bottom: 8px;
+  }
+  .head .link {
+    align-self: center;
   }
   .recent {
     list-style: none;
@@ -714,14 +882,21 @@
   }
   .recent li {
     display: flex;
-    gap: 12px;
+    gap: 16px;
     padding: 10px 0;
     border-bottom: 1px solid var(--line-soft);
     font-size: 14px;
   }
-  .recent li span:first-child {
+  .recent li:last-child {
+    border-bottom: 0;
+  }
+  .when {
     flex: none;
-    width: 110px;
+    width: 104px;
+  }
+  .what-e {
+    flex: 1;
+    min-width: 0;
   }
   .holding-list {
     display: none;
@@ -757,7 +932,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .worth {
+  .worth-cell {
     flex: none;
     display: flex;
     flex-direction: column;
@@ -780,56 +955,35 @@
   }
 
   @media (max-width: 720px) {
-    .hero {
+    .hero,
+    .noticed {
       padding: 18px;
-      gap: 16px;
+    }
+    .owned,
+    .row .card {
+      padding: 16px;
     }
     .value {
       font-size: 34px;
     }
-    .facts {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .owned {
-      flex-direction: column;
-      align-items: stretch;
+    .row {
+      grid-template-columns: minmax(0, 1fr);
     }
     .tabs {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: 100%;
     }
     .tabs button {
       justify-content: center;
     }
-    .table-wrap {
+    .panel > .table-wrap {
       display: none;
     }
     .holding-list {
       display: block;
     }
-    .small {
-      margin-bottom: 4px;
-    }
-    .rates tr {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 0 8px;
-    }
-    .rates tr {
-      border-bottom: 1px solid var(--line-soft);
-      padding: 6px 0;
-    }
-    .rates td {
-      padding-left: 0;
-      padding-right: 0;
-      border: 0;
-    }
-    .rates td.right {
-      margin-left: auto;
-    }
-    .editor td {
-      display: block;
+    .editor-block .price-form .field {
       width: 100%;
     }
   }

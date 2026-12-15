@@ -307,8 +307,16 @@ impl Session {
     /// for the difference as JSON, or `null` when nothing changed.
     #[wasm_bindgen(js_name = setBankBalance)]
     pub fn set_bank_balance(&mut self, id: &str, input: &str) -> Result<String, JsError> {
-        let input: BalanceInput = serde_json::from_str(input).map_err(bad_input)?;
-        json(&bank::set_balance(&mut self.vault, id, &input).map_err(core_error)?)
+        // The balance, and where the change came from (outside the books when not said).
+        #[derive(serde::Deserialize)]
+        struct Update {
+            #[serde(flatten)]
+            balance: BalanceInput,
+            #[serde(default)]
+            from: bank::Funding,
+        }
+        let input: Update = serde_json::from_str(input).map_err(bad_input)?;
+        json(&bank::set_balance_from(&mut self.vault, id, &input.balance, &input.from).map_err(core_error)?)
     }
 
     /// Gives a bank account a new name; its history stays as it is.

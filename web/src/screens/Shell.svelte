@@ -16,6 +16,7 @@
   import Cfo from './Cfo.svelte'
   import { cfo } from '../lib/cfo.svelte'
   import Tax from './Tax.svelte'
+  import { noticed } from '../lib/noticed'
 
   const IDLE_LOCK_MS = 15 * 60 * 1000
 
@@ -25,17 +26,17 @@
     if (app.book && desktop && cfo.checkIn(t('cfo.checkInAsk'))) app.view = 'cfo'
   })
 
-  const nav: { view: View; label: () => string; icon: string; records?: boolean }[] = [
+  const nav: { view: View; label: () => string; icon: string; bottom?: boolean }[] = [
     { view: 'overview', label: () => t('nav.overview'), icon: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z' },
     { view: 'cfo', label: () => t('nav.cfo'), icon: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16' },
     { view: 'trade', label: () => t('nav.trade'), icon: 'M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4' },
+    { view: 'ledger', label: () => t('nav.ledger'), icon: 'M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4zM8 9h8M8 13h8' },
+    { view: 'import', label: () => t('nav.import'), icon: 'M12 3v12M7 10l5 5 5-5M4 19h16' },
     { view: 'goals', label: () => t('nav.goals'), icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z' },
     { view: 'projections', label: () => t('nav.projections'), icon: 'M3 20h18M4 16l5-6 4 3 7-8' },
     { view: 'tax', label: () => t('nav.tax'), icon: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M14 3v5h5' },
-    { view: 'ledger', label: () => t('nav.ledger'), icon: 'M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4zM8 9h8M8 13h8', records: true },
-    { view: 'import', label: () => t('nav.import'), icon: 'M12 3v12M7 10l5 5 5-5M4 19h16', records: true },
-    { view: 'guide', label: () => t('nav.guide'), icon: 'M12 4c-2-1-5-1-8 0v15c3-1 6-1 8 0 2-1 5-1 8 0V4c-3-1-6-1-8 0zM12 4v15', records: true },
-    { view: 'settings', label: () => t('nav.settings'), records: true, icon: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4' },
+    { view: 'guide', label: () => t('nav.guide'), icon: 'M12 4c-2-1-5-1-8 0v15c3-1 6-1 8 0 2-1 5-1 8 0V4c-3-1-6-1-8 0zM12 4v15' },
+    { view: 'settings', label: () => t('nav.settings'), bottom: true, icon: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4' },
   ]
 
   // On a phone the sidebar becomes a top bar, these tabs and a "More" sheet.
@@ -45,6 +46,8 @@
     { view: 'goals', label: () => t('tab.goals') },
     { view: 'projections', label: () => t('tab.projections') },
   ]
+  // The sidebar counts what needs the person, next to the CFO who can help.
+  const attention = $derived(app.snapshot ? noticed(app.snapshot).length : 0)
   const icon = (view: View) => nav.find((n) => n.view === view)!.icon
   const inMore = $derived(!tabs.some((tab) => tab.view === app.view))
   let more = $state<HTMLDialogElement>()
@@ -128,7 +131,13 @@
 
   <aside>
     <div class="side-head">
-      <div class="brand"><Logo /> Investor</div>
+      <div class="brand">
+        <Logo />
+        <span class="brand-text">
+          <strong>Investor</strong>
+          {#if !app.example}<span class="file-line num">{app.fileName} · {app.changes > 0 ? t('shell.unsavedShort', { count: app.changes }) : t('shell.saved')}</span>{/if}
+        </span>
+      </div>
       {#if !desktop}<ExitLink />{/if}
     </div>
 
@@ -141,34 +150,34 @@
     {/if}
 
     <nav aria-label={t('nav.label')}>
-      {#each nav.filter((n) => !n.records) as item (item.view)}
+      {#each nav.filter((n) => !n.bottom) as item (item.view)}
         <button class="nav" class:on={app.view === item.view} aria-current={app.view === item.view ? 'page' : undefined} onclick={() => (app.view = item.view)}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d={item.icon} /></svg>
           {item.label()}
-        </button>
-      {/each}
-      <span class="group">{t('nav.records')}</span>
-      {#each nav.filter((n) => n.records) as item (item.view)}
-        <button class="nav" class:on={app.view === item.view} aria-current={app.view === item.view ? 'page' : undefined} onclick={() => (app.view = item.view)}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d={item.icon} /></svg>
-          {item.label()}
+          {#if item.view === 'cfo' && attention > 0}<span class="badge num" title={t('shell.attention', { count: attention })}>{attention}</span>{/if}
         </button>
       {/each}
     </nav>
 
     <div class="bottom">
+      {#each nav.filter((n) => n.bottom) as item (item.view)}
+        <button class="nav" class:on={app.view === item.view} aria-current={app.view === item.view ? 'page' : undefined} onclick={() => (app.view = item.view)}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d={item.icon} /></svg>
+          {item.label()}
+        </button>
+      {/each}
       {#if !app.example}
         <div class="file">
-          <span class="name num">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-            {app.fileName}
-          </span>
           {#if app.changes > 0}
             <span class="unsaved">{t('shell.unsaved', { count: app.changes })}</span>
             <span>{app.draftKept ? t('shell.keptInBrowser') : t('shell.notKept')}</span>
           {:else}
             <span>{t('shell.allSaved')}</span>
           {/if}
+          <span class="private">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+            {t('shell.encrypted')}
+          </span>
           <button class="lock-side" onclick={lock}>{t('shell.lock')}</button>
         </div>
       {/if}
@@ -328,6 +337,42 @@
     font-weight: 600;
     font-size: 18px;
     padding: 0 8px;
+    min-width: 0;
+  }
+  .brand-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .brand-text strong {
+    font-size: 15px;
+  }
+  .file-line {
+    font: 400 12px var(--sans);
+    color: #9aa5b1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .badge {
+    margin-left: auto;
+    min-width: 22px;
+    padding: 1px 7px;
+    border-radius: 10px;
+    background: var(--side-accent);
+    color: #111821;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+  }
+  .private {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #9aa5b1;
+  }
+  .private svg {
+    color: var(--side-accent);
   }
   .file {
     background: var(--side-2);
@@ -404,6 +449,7 @@
   .nav.on {
     background: var(--side-active);
     color: #fff;
+    font-weight: 600;
   }
   .bottom {
     margin-top: auto;
@@ -411,21 +457,6 @@
     flex-direction: column;
     gap: 10px;
     padding-top: 16px;
-  }
-  .group {
-    margin-top: 14px;
-    padding: 12px 12px 6px;
-    border-top: 1px solid var(--side-2);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: #9aa5b1;
-  }
-  .name svg {
-    vertical-align: -2px;
-    margin-right: 4px;
-    color: var(--side-accent);
   }
   .lock-side {
     margin-top: 6px;

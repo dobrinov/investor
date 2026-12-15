@@ -1,4 +1,4 @@
-import type { BalanceInput, DebtTerms, Entry, MetalInput, MetalPrice, PayoutInput, Plan, PrivateInput, Snapshot, TradeInput } from './core'
+import type { BalanceInput, DebtTerms, Funding, Entry, MetalInput, MetalPrice, PayoutInput, Plan, PrivateInput, Snapshot, TradeInput } from './core'
 import type { SectionId } from './guide/types'
 import { modifiedAt, saveFile, saveFileAs, type FileRef, type SaveResult } from './files'
 import { t, useLanguage } from './i18n.svelte'
@@ -151,7 +151,7 @@ class AppState {
     await this.changed()
   }
 
-  async setBankBalance(id: string, input: BalanceInput): Promise<void> {
+  async setBankBalance(id: string, input: BalanceInput & { from?: Funding }): Promise<void> {
     this.book?.setBankBalance(id, input)
     await this.changed()
   }

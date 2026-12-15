@@ -3,6 +3,15 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.17.0 — 2026-12-15
+
+- A calmer, more consistent design on every main screen. The sidebar shows your file and whether it is saved, and counts what needs you next to Your CFO.
+- Overview: net worth with "What moved it since you started" (investments, the currency effect on cash, dividends and interest, fees, tax withheld). "Your CFO noticed" gathers what needs you, rated High or Soon, including risks from your last briefing. Each price says how old it is, and "Cash and rates" shows every account in its own currency and in euros today.
+- Your CFO: the conversation on the left, with the tools it read shown as small labels and the message box kept in view. The briefing, your risks and what it can do for you stay on the right.
+- Plan an investment: each plan has its own card with a progress bar and how much is placed. "Record a trade" sits beside your plans and shows the total; what the trade changes follows below.
+- General ledger: search, account and date filters; one row per entry with where it came from; the selected entry opens beside the list with its debits and credits.
+- When you update a bank balance you say where the difference came from or went: outside Investor (money put in or taken out), interest, a bank fee, or another of your accounts in the same currency. A transfer moves at what the money was booked at, so it does not count as a currency gain or loss. Your CFO can do the same.
+
 ## 0.16.0 — 2026-12-14
 
 - Your CFO can propose two to four investment plans side by side. Each is simulated against doing nothing with the same 1,000 market futures: a chart of what each plan adds, the expected value, the range from a bad to a good case, and what a bad first year would cost. Adjust a plan's trades (or split it into monthly parts) and the figures update; choose one and it is saved in your investment plans.

@@ -374,6 +374,9 @@ export interface BalanceInput {
   fx_rate?: Decimal | null
 }
 
+/** Where a change in a bank balance came from or went: outside the books by default. */
+export type Funding = { kind: 'outside' } | { kind: 'interest' } | { kind: 'fees' } | { kind: 'transfer'; account: string }
+
 export type Metal = 'gold' | 'silver' | 'platinum' | 'palladium'
 
 export interface MetalHolding {
@@ -692,7 +695,7 @@ export class Book {
     return JSON.parse(this.session.addBank(JSON.stringify(input)))
   }
 
-  setBankBalance(id: string, input: BalanceInput): Entry | null {
+  setBankBalance(id: string, input: BalanceInput & { from?: Funding }): Entry | null {
     return JSON.parse(this.session.setBankBalance(id, JSON.stringify(input)))
   }
 

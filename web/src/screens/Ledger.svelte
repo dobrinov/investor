@@ -7,27 +7,50 @@
   import { cfo } from '../lib/cfo.svelte'
 
   const s = $derived(app.snapshot!)
+  const within = (name: string, prefix: string) => name === prefix || name.startsWith(`${prefix}:`)
   let tab = $state<'journal' | 'trial'>('journal')
   let query = $state('')
+  let only = $state('')
+  let from = $state('')
+  let to = $state('')
 
   // Each description in the chosen language, worked out once per change.
   const described = $derived(new Map(s.entries.map((e) => [e.id, describe(e.description)])))
   const entries = $derived.by(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return s.entries
     return s.entries.filter(
       (e) =>
-        e.description.toLowerCase().includes(q) ||
-        described.get(e.id)!.toLowerCase().includes(q) ||
-        e.id.toLowerCase().includes(q) ||
-        e.postings.some((p) => p.account.toLowerCase().includes(q)),
+        (!q ||
+          e.description.toLowerCase().includes(q) ||
+          described.get(e.id)!.toLowerCase().includes(q) ||
+          e.id.toLowerCase().includes(q) ||
+          (e.notes ?? []).some((n) => n.toLowerCase().includes(q)) ||
+          e.postings.some((p) => p.account.toLowerCase().includes(q))) &&
+        (!only || e.postings.some((p) => within(p.account, only))) &&
+        (!from || e.date >= from) &&
+        (!to || e.date <= to),
     )
   })
+  const filtered = $derived(!!(query.trim() || only || from || to))
+  const accounts = $derived(s.trial_balance.map((r) => r.account))
+
+  // The entry shown in the side panel: the one picked, else the newest shown.
+  let picked = $state<string | null>(null)
+  const selected = $derived(entries.find((e) => e.id === picked) ?? entries[0])
+  let panel = $state<HTMLElement>()
+  function pick(id: string): void {
+    picked = id
+    if (matchMedia('(max-width: 1100px)').matches) void Promise.resolve().then(() => panel?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+
+  /** An account without its kind, read as words: Cash · OBB-GBP · GBP. */
+  const short = (name: string) => name.split(':').slice(name.includes(':') ? 1 : 0).join(' · ')
+  /** How much an entry moved, in the base currency: its debits. */
+  const size = (e: { postings: { base: string }[] }) => e.postings.reduce((sum, p) => sum + Math.max(0, Number(p.base)), 0)
   // One account's history: every posting to it (or to the accounts under it),
   // oldest first for the running balance, shown newest first.
   let account = $state<string | null>(null)
-  const within = (name: string, prefix: string) => name === prefix || name.startsWith(`${prefix}:`)
-  const history = $derived.by(() => {
+    const history = $derived.by(() => {
     if (!account) return []
     const acc = account
     const rows = [...s.entries]
@@ -67,9 +90,17 @@
   )
 </script>
 
-<header>
-  <h1>{t('nav.ledger')}</h1>
-  <p class="muted">{t('ledger.subtitle')}</p>
+<header class="page-head">
+  <div class="title">
+    <h1>{t('nav.ledger')}</h1>
+    <p class="muted">{t('ledger.subtitle')}</p>
+  </div>
+  {#if !account}
+    <div class="tabs" role="tablist" aria-label={t('ledger.views')}>
+      <button role="tab" aria-selected={tab === 'journal'} class:on={tab === 'journal'} onclick={() => (tab = 'journal')}>{t('ledger.journal')}</button>
+      <button role="tab" aria-selected={tab === 'trial'} class:on={tab === 'trial'} onclick={() => (tab = 'trial')}>{t('ledger.trialBalance')}</button>
+    </div>
+  {/if}
 </header>
 
 {#if account}
@@ -115,55 +146,86 @@
       </table>
     </div>
   </section>
-{:else}
-<div class="tabs" role="tablist" aria-label={t('ledger.views')}>
-  <button role="tab" aria-selected={tab === 'journal'} class:on={tab === 'journal'} onclick={() => (tab = 'journal')}>{t('ledger.journal')}</button>
-  <button role="tab" aria-selected={tab === 'trial'} class:on={tab === 'trial'} onclick={() => (tab = 'trial')}>{t('ledger.trialBalance')}</button>
-</div>
+{:else if tab === 'journal'}
+  <form class="card filters" role="search" onsubmit={(e) => e.preventDefault()}>
+    <label class="field grow">{t('ledger.search')}<input type="search" placeholder={t('ledger.filterPlaceholder')} bind:value={query} /></label>
+    <label class="field">{t('ledger.account')}
+      <select bind:value={only}>
+        <option value="">{t('ledger.allAccounts')}</option>
+        {#each accounts as a (a)}<option value={a}>{a}</option>{/each}
+      </select>
+    </label>
+    <label class="field">{t('ledger.from')}<input type="date" bind:value={from} max={to || undefined} /></label>
+    <label class="field">{t('ledger.to')}<input type="date" bind:value={to} min={from || undefined} /></label>
+    {#if filtered}<button type="button" class="btn ghost" onclick={() => ((query = ''), (only = ''), (from = ''), (to = ''))}>{t('ledger.clear')}</button>{/if}
+  </form>
 
-{#if tab === 'journal'}
-  <label class="filter">
-    <span class="sr-only">{t('ledger.filter')}</span>
-    <input class="input" type="search" placeholder={t('ledger.filterPlaceholder')} bind:value={query} />
-  </label>
-  {#each entries as e (e.id)}
-    <article class="card entry">
-      <div class="entry-head">
-        <span><span class="muted num">{e.id} · {date(e.date)}</span> · <strong>{described.get(e.id) ?? e.description}</strong></span>
-        <span class="tags">
-          {#if e.venue}<span class="pill" class:warn={e.venue.assumed}>{t('ledger.venue', { code: e.venue.code })}</span>{/if}
-          {#if e.source}<span class="pill plain">{source(e)}</span>{/if}
-          {#if cfoReady}<button class="ask" onclick={() => askCfo(t('ledger.askEntry', { id: e.id }))}>{t('ledger.askCfo')}</button>{/if}
-        </span>
-      </div>
+  <div class="journal">
+    <section class="card entries" aria-label={t('ledger.journal')}>
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>{t('ledger.account')}</th><th class="right">{t('ledger.amount')}</th><th class="right">{t('ledger.debit')}</th><th class="right">{t('ledger.credit')}</th></tr>
+            <tr><th scope="col">{t('ledger.date')}</th><th scope="col">{t('ledger.entry')}</th><th scope="col" class="accts-col">{t('ledger.accounts')}</th><th scope="col" class="right">{t('ledger.size', { currency: s.settings.base_currency })}</th></tr>
           </thead>
           <tbody>
-            {#each e.postings as p, i (i)}
-              {@const value = Number(p.base)}
-              <tr>
-                <td class:credit={value < 0}>
-                  <button class="account num" onclick={() => open(p.account)}>{p.account}</button>
-                  {#if p.units}<span class="muted"> · {t('ledger.units', { units: units(Math.abs(Number(p.units))) })}</span>{/if}
+            {#each entries as e (e.id)}
+              <tr class:on={selected?.id === e.id}>
+                <td class="num nowrap muted">{date(e.date)}</td>
+                <th scope="row" class="what">
+                  <button class="pick" aria-pressed={selected?.id === e.id} onclick={() => pick(e.id)}>{described.get(e.id) ?? e.description}</button>
+                  <span class="meta"><span class="num">{e.id}</span>{#if e.source} · <span class="chip">{source(e)}</span>{/if}{#if e.venue} · <span class="chip" class:warn={e.venue.assumed}>{t('ledger.venue', { code: e.venue.code })}</span>{/if}</span>
+                </th>
+                <td class="accts-col">
+                  <span class="accts">{#each e.postings as p, k (k)}<span>{short(p.account)}</span>{/each}</span>
                 </td>
-                <td class="right num muted">{p.amount.currency !== s.settings.base_currency ? money(p.amount.amount, p.amount.currency) : ''}</td>
-                <td class="right num">{value > 0 ? money(value) : ''}</td>
-                <td class="right num">{value < 0 ? money(-value) : ''}</td>
+                <td class="right num">{money(size(e))}</td>
               </tr>
+            {:else}
+              <tr><td colspan="4" class="muted">{filtered ? t('ledger.noMatch') : t('ledger.empty')}</td></tr>
             {/each}
           </tbody>
         </table>
       </div>
-      {#each e.notes ?? [] as note, i (i)}
-        <p class="note">{describe(note)}</p>
-      {/each}
-    </article>
-  {:else}
-    <p class="muted">{query ? t('ledger.noMatch') : t('ledger.empty')}</p>
-  {/each}
+    </section>
+
+    {#if selected}
+      {@const e = selected}
+      <aside class="card detail" aria-labelledby="entry-title" bind:this={panel}>
+        <div>
+          <span class="muted num small">{e.id} · {date(e.date)}</span>
+          <h2 id="entry-title">{described.get(e.id) ?? e.description}</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th scope="col">{t('ledger.account')}</th><th scope="col" class="right">{t('ledger.debit')}</th><th scope="col" class="right">{t('ledger.credit')}</th></tr>
+            </thead>
+            <tbody>
+              {#each e.postings as p, i (i)}
+                {@const value = Number(p.base)}
+                <tr>
+                  <td class:credit={value < 0}>
+                    <button class="account num" onclick={() => open(p.account)}>{p.account}</button>
+                    {#if p.amount.currency !== s.settings.base_currency}<span class="muted sub">{money(p.amount.amount, p.amount.currency)}</span>{/if}
+                    {#if p.units}<span class="muted sub">{t('ledger.units', { units: units(Math.abs(Number(p.units))) })}</span>{/if}
+                  </td>
+                  <td class="right num">{value > 0 ? money(value) : ''}</td>
+                  <td class="right num">{value < 0 ? money(-value) : ''}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        {#each e.notes ?? [] as note, i (i)}<p class="note">{describe(note)}</p>{/each}
+        {#if e.source || e.venue}
+          <p class="small muted">
+            {#if e.source}{source(e)}{/if}{#if e.source && e.venue} · {/if}{#if e.venue}{t('ledger.venue', { code: e.venue.code })}{/if}
+          </p>
+        {/if}
+        {#if cfoReady}<button class="btn" onclick={() => askCfo(t('ledger.askEntry', { id: e.id }))}>{t('ledger.askAboutEntry')}</button>{/if}
+      </aside>
+    {/if}
+  </div>
 {:else}
   <section class="card">
     <div class="table-wrap">
@@ -190,11 +252,29 @@
     <p class="balanced">{Math.abs(totals.debit - totals.credit) < 0.005 ? t('ledger.inBalance') : t('ledger.outOfBalance')}</p>
   </section>
 {/if}
-{/if}
 
 <style>
+  .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .title {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-right: auto;
+  }
+  h1 {
+    font-size: 26px;
+  }
+  header p {
+    margin: 0;
+  }
   .account,
-  .crumb {
+  .crumb,
+  .pick {
     border: 0;
     padding: 0;
     background: none;
@@ -204,7 +284,8 @@
     cursor: pointer;
   }
   .account:hover,
-  .crumb {
+  .crumb,
+  .pick:hover {
     color: var(--accent);
     text-decoration: underline;
   }
@@ -229,82 +310,124 @@
   .nowrap {
     white-space: nowrap;
   }
-  header {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  h1 {
-    font-size: 28px;
-  }
-  header p {
-    margin: 0;
+  .small {
+    font-size: 13px;
   }
   .tabs {
     display: flex;
     gap: 4px;
-    border-bottom: 1px solid var(--line);
+    padding: 3px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
   }
   .tabs button {
-    min-height: 44px;
+    min-height: 38px;
     padding: 0 14px;
     border: 0;
-    border-bottom: 2px solid transparent;
+    border-radius: 6px;
     background: none;
-    color: var(--muted);
+    color: var(--ink-2);
     font: 500 14px var(--sans);
     cursor: pointer;
   }
   .tabs button.on {
-    color: var(--ink);
-    border-bottom-color: var(--accent);
+    background: var(--accent-tint);
+    color: var(--accent-strong);
     font-weight: 600;
   }
-  .filter {
-    max-width: 360px;
-  }
-  .entry {
-    padding: 0;
-    overflow: hidden;
-  }
-  .entry-head {
+  .filters {
     display: flex;
     flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 12px 16px;
-    background: var(--surface-2);
-    border-bottom: 1px solid var(--line-soft);
-    font-size: 14px;
+    align-items: flex-end;
+    gap: 12px;
+    padding: 16px 20px;
   }
-  .tags {
+  .filters .field {
+    flex: 1 1 160px;
+  }
+  .filters .grow {
+    flex: 3 1 260px;
+  }
+  .journal {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    gap: 20px;
+    align-items: start;
+  }
+  .entries {
+    padding: 4px 8px;
+  }
+  tr.on td,
+  tr.on th {
+    background: var(--accent-soft);
+  }
+  th.what {
+    font: 400 14px var(--sans);
+    color: var(--ink);
+    text-transform: none;
+    letter-spacing: 0;
+    border-bottom-color: var(--line-soft);
+  }
+  .pick {
+    font-weight: 600;
+  }
+  .meta {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .chip {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--line-soft);
+    color: var(--ink-2);
+  }
+  .chip.warn {
+    background: var(--warn-tint);
+    color: var(--warn-ink);
+  }
+  .accts {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
-  .ask {
-    border: 0;
-    background: none;
-    padding: 0 4px;
-    color: var(--accent);
-    font: inherit;
+    flex-direction: column;
+    gap: 2px;
     font-size: 13px;
-    cursor: pointer;
+    color: var(--ink-2);
   }
-  .ask:hover {
-    text-decoration: underline;
+  .detail {
+    position: sticky;
+    top: 72px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .detail h2 {
+    margin-top: 4px;
+    font-size: 18px;
+  }
+  .detail p {
+    margin: 0;
+  }
+  .detail .btn {
+    align-self: flex-start;
+  }
+  .sub {
+    display: block;
+    font-size: 12px;
   }
   td.credit {
-    padding-left: 32px;
+    padding-left: 28px;
   }
   .note {
-    margin: 0;
-    padding: 10px 16px;
+    padding: 10px 12px;
+    border-radius: 8px;
     font-size: 13px;
+    line-height: 1.45;
     color: var(--warn-ink);
     background: var(--warn-soft);
-    border-top: 1px solid var(--warn-line);
+    border: 1px solid var(--warn-line);
   }
   .total td {
     font-weight: 600;
@@ -314,5 +437,18 @@
     margin: 12px 0 0;
     font-weight: 600;
     color: var(--accent);
+  }
+  @media (max-width: 1100px) {
+    .journal {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .detail {
+      position: static;
+    }
+  }
+  @media (max-width: 720px) {
+    .accts-col {
+      display: none;
+    }
   }
 </style>

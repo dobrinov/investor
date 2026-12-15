@@ -11,6 +11,8 @@
   import { country, date as formatDate, decimal, money, units as formatUnits, whole } from '../lib/format'
   import { i18n, t } from '../lib/i18n.svelte'
   import { app } from '../lib/state.svelte'
+  import { available } from '../lib/assistant.svelte'
+  import { cfo } from '../lib/cfo.svelte'
 
   const s = $derived(app.snapshot!)
   const base = $derived(s.settings.base_currency)
@@ -99,7 +101,14 @@
     }
   })
 
-  let previewEl = $state<HTMLDivElement>()
+  let previewEl = $state<HTMLElement>()
+  let plansEl = $state<{ startNew: () => void }>()
+  const cfoReady = available && !!cfo.settings
+  function askCfo(): void {
+    app.view = 'cfo'
+    window.scrollTo(0, 0)
+    void cfo.ask(t('invest.askCfoText'))
+  }
 
   const year = $derived(Number((form.date || today).slice(0, 4)))
   const pack = $derived(packs.find((p) => p.country === s.settings.tax_residency && p.year === year))
@@ -199,9 +208,13 @@
   }
 </script>
 
-<header>
-  <h1>{t('nav.trade')}</h1>
-  <p class="muted">{t('trade.subtitle')}</p>
+<header class="page-head">
+  <div class="title">
+    <h1>{t('nav.trade')}</h1>
+    <p class="muted">{t('invest.intro')}</p>
+  </div>
+  <button class="btn ghost" onclick={() => plansEl?.startNew()}>{t('invest.new')}</button>
+  {#if cfoReady}<button class="btn" onclick={askCfo}>{t('invest.askCfo')}</button>{/if}
 </header>
 
 {#if recorded}
@@ -212,17 +225,15 @@
   </div>
 {/if}
 
-<InvestmentPlans brokers={knownBrokers} onrecord={recordStep} />
-
-<h2 class="form-title">{t('trade.formTitle')}</h2>
-{#if fromPlan}
-  <div class="notice" role="status">
-    <span>{t('invest.recordingStep', { plan: fromPlan.plan.name })}</span>
-    <button class="link" onclick={() => ((fromPlan = null), (form = blank(form.broker)))}>{t('invest.cancel')}</button>
-  </div>
-{/if}
 <div class="layout">
-  <form class="card form" bind:this={formEl} onsubmit={(e) => (e.preventDefault(), record())}>
+  <InvestmentPlans bind:this={plansEl} brokers={knownBrokers} onrecord={recordStep} />
+
+  <form class="card form" bind:this={formEl} onsubmit={(e) => (e.preventDefault(), record())} aria-labelledby="form-title">
+    <div class="form-head">
+      <h2 id="form-title">{t('trade.formTitle')}</h2>
+      <p class="muted small">{fromPlan ? t('invest.recordingStep', { plan: fromPlan.plan.name }) : t('trade.subtitle')}</p>
+      {#if fromPlan}<button type="button" class="link" onclick={() => ((fromPlan = null), (form = blank(form.broker)))}>{t('invest.cancel')}</button>{/if}
+    </div>
     <div class="field">
       <span id="side-label">{t('trade.side')}</span>
       <div role="radiogroup" aria-labelledby="side-label" class="segmented">
@@ -331,16 +342,24 @@
       </div>
     </details>
 
+    {#if o && input}
+      <div class="total">
+        <span>{t('trade.total')}</span>
+        <strong class="num">{money(Number(o.value) + (input.side === 'buy' ? 1 : -1) * Number(o.fees), base)}</strong>
+      </div>
+      <button type="button" class="link" onclick={() => previewEl?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{t('trade.seeChanges')}</button>
+    {/if}
     <div class="actions">
       <button class="btn record" disabled={!o || busy}>{busy ? t('trade.recording') : t('trade.record')}</button>
       <button type="button" class="btn ghost" onclick={() => ((form = blank(form.broker)), (fromPlan = null))}>{t('trade.reset')}</button>
     </div>
     {#if recordError}<p class="error" role="alert">{recordError}</p>{/if}
   </form>
+</div>
 
-  <div class="preview" aria-live="polite" bind:this={previewEl}>
+<section class="preview" aria-live="polite" aria-label={t('trade.changesTitle')} bind:this={previewEl}>
     {#if !outlook}
-      <p class="card muted">{t('trade.fill')}</p>
+      <!-- Filled in once the form is. -->
     {:else if 'error' in outlook}
       <p class="notice" role="alert">{outlook.error}</p>
     {:else if o && input}
@@ -452,8 +471,7 @@
         </div>
       </section>
     {/if}
-  </div>
-</div>
+</section>
 
 <!-- On a phone the result rides along at the bottom while you fill the form. -->
 {#if o && input}
@@ -470,17 +488,38 @@
 {/if}
 
 <style>
-  .form-title {
-    margin: 8px 0 12px;
-    font-size: 18px;
+  .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
   }
-  header {
+  .title {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    margin-right: auto;
+    max-width: 760px;
   }
   h1 {
-    font-size: 28px;
+    font-size: 26px;
+  }
+  .form-head {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .total {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding-top: 12px;
+    border-top: 1px solid var(--line-soft);
+    font-size: 14px;
+  }
+  .total strong {
+    font-size: 20px;
   }
   h2 {
     font-size: 18px;
@@ -498,13 +537,20 @@
   }
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 400px);
     gap: 20px;
     align-items: start;
   }
-  @media (max-width: 960px) {
+  .layout > .form {
+    position: sticky;
+    top: 72px;
+  }
+  @media (max-width: 1100px) {
     .layout {
       grid-template-columns: minmax(0, 1fr);
+    }
+    .layout > .form {
+      position: static;
     }
   }
   .form {
@@ -513,9 +559,14 @@
     gap: 14px;
   }
   .preview {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 16px;
+    align-items: start;
+    scroll-margin-top: 72px;
+  }
+  .preview > :first-child {
+    grid-column: 1 / -1;
   }
   .preview .card {
     display: flex;
