@@ -1,0 +1,420 @@
+//! Where the money sits against economic conditions, and which way to lean.
+//!
+//! Conditions are six forces (growth, inflation, real interest rates, market
+//! stress, the US dollar and money printing for debt), each from -2 to +2.
+//! Every kind of holding has a rule-of-thumb sensitivity to each force; its
+//! fit is the sensitivities times the conditions plus a small long-run return
+//! term, and the mix's fit is the average weighted by value. The reading of
+//! today's conditions is kept in the file with its date and sources, so the
+//! app can say when it is out of date. Nothing here knows about any market:
+//! the reading comes from the person or from a model that reads the web.
+
+use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::plan::to_f64;
+use crate::vault::Vault;
+use crate::{Error, Result, metal, prices, private, whatif};
+
+/// The forces, in the order of every level array here.
+pub const FORCES: [&str; 6] = ["growth", "inflation", "real_rates", "stress", "dollar", "printing"];
+
+/// After this many days the reading counts as out of date.
+pub const STALE_DAYS: i64 = 30;
+
+/// What the person keeps about positioning in the file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Positioning {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading: Option<Reading>,
+    /// Symbol to kind, where the person corrected the app's guess.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub kinds: BTreeMap<String, String>,
+}
+
+impl Positioning {
+    pub fn is_empty(&self) -> bool {
+        self.reading.is_none() && self.kinds.is_empty()
+    }
+}
+
+/// Today's conditions as read on a day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reading {
+    pub date: NaiveDate,
+    /// Force name to level, -2 to +2.
+    pub levels: BTreeMap<String, Decimal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Note>,
+    /// Who read it: `claude` or `hand`.
+    pub by: String,
+}
+
+/// Why a force has its level, with the page it was read on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Note {
+    pub force: String,
+    pub why: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+}
+
+/// Kind, long-run return term, sensitivities to the six forces.
+const KINDS: [(&str, f64, [f64; 6]); 20] = [
+    ("cash", 0.0, [0.0, -0.6, 1.2, 1.2, 0.0, -0.8]),
+    ("short_bonds", 0.3, [-0.3, -0.7, -0.2, 1.0, 0.0, -0.8]),
+    ("gov_bonds", 0.35, [-0.8, -1.4, -1.2, 1.3, 0.0, -1.4]),
+    ("long_bonds", 0.4, [-1.3, -2.0, -2.0, 1.6, 0.0, -2.0]),
+    ("linkers", 0.3, [-0.3, 1.4, -1.6, 0.3, 0.0, 0.6]),
+    ("corp_bonds", 0.5, [0.2, -1.2, -1.3, -0.5, 0.0, -1.0]),
+    ("high_yield", 0.6, [1.2, -0.5, -0.8, -1.8, -0.3, -0.3]),
+    ("em_bonds", 0.6, [1.0, -0.3, -1.0, -1.5, -1.8, 0.0]),
+    ("world_stocks", 1.4, [2.0, -0.7, -1.0, -2.0, -0.3, 0.0]),
+    ("us_stocks", 1.4, [2.0, -0.7, -1.2, -2.0, 0.3, 0.0]),
+    ("europe_stocks", 1.3, [1.8, 0.2, -0.4, -2.0, -0.5, 0.1]),
+    ("growth_stocks", 1.3, [1.5, -1.0, -2.0, -1.8, 0.0, 0.2]),
+    ("value_stocks", 1.3, [1.8, 0.6, 0.4, -2.0, -0.3, 0.2]),
+    ("small_caps", 1.3, [2.2, -0.3, -1.2, -2.2, -0.3, 0.0]),
+    ("em_stocks", 1.3, [2.0, 0.4, -1.0, -2.0, -2.0, 0.0]),
+    ("real_estate", 0.9, [1.0, 0.4, -1.8, -1.5, 0.0, 0.3]),
+    ("gold", 0.2, [-0.2, 1.0, -1.3, 1.0, -1.2, 2.0]),
+    ("commodities", 0.1, [1.5, 2.2, -0.3, -1.0, -0.6, 0.8]),
+    ("crypto", 0.2, [1.0, 0.2, -2.0, -2.0, -1.0, 1.5]),
+    ("trend", 0.4, [0.0, 0.9, 0.3, 1.2, 0.0, 0.5]),
+];
+
+/// Eight kinds of conditions to plan for.
+pub const REGIMES: [(&str, [f64; 6]); 8] = [
+    ("goldilocks", [1.2, -0.8, 0.0, -0.8, 0.0, 0.0]),
+    ("boom", [1.4, 1.3, 0.4, -0.5, -0.5, 0.0]),
+    ("stagflation", [-1.2, 1.6, -0.3, 0.8, 0.0, 0.5]),
+    ("recession", [-1.6, -1.4, -0.5, 1.2, 0.8, 0.0]),
+    ("rate_shock", [-0.3, 1.2, 2.0, 0.6, 1.5, 0.0]),
+    ("easy_money", [0.4, -0.3, -1.5, -0.4, -0.8, 0.0]),
+    ("panic", [-1.5, -0.8, 0.0, 2.0, 1.5, 0.0]),
+    ("debt_printing", [0.0, 1.2, -1.5, 0.5, -1.0, 2.0]),
+];
+
+pub fn is_kind(kind: &str) -> bool {
+    KINDS.iter().any(|k| k.0 == kind)
+}
+
+fn kind_of(kind: &str) -> &'static (&'static str, f64, [f64; 6]) {
+    KINDS.iter().find(|k| k.0 == kind).unwrap_or(&KINDS[0])
+}
+
+/// A kind's fit in some conditions.
+pub fn fit(kind: &str, x: &[f64; 6]) -> f64 {
+    let (_, base, s) = kind_of(kind);
+    0.6 * base + s.iter().zip(x).map(|(a, b)| a * b).sum::<f64>()
+}
+
+/// What a holding most likely is, from its symbol and name. A guess the
+/// person can correct; `None` when nothing fits.
+pub fn guess(symbol: &str, name: &str) -> Option<&'static str> {
+    let s = symbol.to_uppercase();
+    let known: &[(&[&str], &str)] = &[
+        (&["VWCE", "VWRL", "VWRA", "IWDA", "SWDA", "EUNL", "XDWD", "SSAC", "IUSQ", "ACWI", "LCWD", "SPPW", "FWRA", "WEBN"], "world_stocks"),
+        (&["VUAA", "VUSA", "CSPX", "SXR8", "SPY", "VOO", "IVV", "VTI", "SPXS", "XSPX", "SPYL"], "us_stocks"),
+        (&["MEUD", "MEUS", "EXSA", "VEUR", "IMEU", "SMEA", "XESC", "CEU", "EXW1", "SX5E"], "europe_stocks"),
+        (&["EQQQ", "CNDX", "QQQ", "SXRV", "XNAS", "IUIT"], "growth_stocks"),
+        (&["VFEM", "EIMI", "IEMA", "XMME", "EMIM", "AEEM"], "em_stocks"),
+        (&["XGLE", "EUNH", "IEGA", "VETY", "X13E", "SYBB", "DBXN", "IBGL", "EXX6", "AGGH", "VAGF"], "gov_bonds"),
+        (&["IBGS", "SXRP", "IS0L", "XGSD", "EUN5", "CSBGE3", "XEOD", "CSH2", "XEON", "ERNE", "ZPR1"], "short_bonds"),
+        (&["IBCI", "XEIN", "EXX7", "ITPS", "TIP", "IBTI"], "linkers"),
+        (&["IEAC", "EUNS", "VECP", "CRPE", "LQDE", "LQD", "VCPA"], "corp_bonds"),
+        (&["IHYG", "EUNW", "HYLD", "JNK", "HYG"], "high_yield"),
+        (&["SGLD", "4GLD", "PHAU", "IGLN", "GZUR", "EWG2", "SGLN", "GLD", "IAU", "XAD5", "XAU"], "gold"),
+        (&["CMOD", "ICOM", "BCOM", "EXXY", "AIGC", "DBC", "XAG", "XPT", "XPD"], "commodities"),
+        (&["IPRP", "IWDP", "EPRA", "VNQ"], "real_estate"),
+        (&["BTC", "ETH", "SOL", "IBIT", "BTCE", "VBTC", "XBTI"], "crypto"),
+        (&["ZPRV", "IUSN", "WSML", "SMLE", "IWM"], "small_caps"),
+        (&["IUVL", "IWVL", "XDEV", "ZPRX"], "value_stocks"),
+    ];
+    if let Some((_, kind)) = known.iter().find(|(list, _)| list.contains(&s.as_str())) {
+        return Some(kind);
+    }
+    let n = name.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
+    let kind = if has(&["bitcoin", "ethereum", "crypto"]) {
+        "crypto"
+    } else if has(&["gold"]) {
+        "gold"
+    } else if has(&["commodit", "silver", "oil"]) {
+        "commodities"
+    } else if has(&["inflation", "linker", "tips"]) {
+        "linkers"
+    } else if has(&["high yield"]) {
+        "high_yield"
+    } else if has(&["corporate"]) {
+        "corp_bonds"
+    } else if has(&["1-3", "0-1", "short", "money market", "overnight", "€str", "estr"]) && has(&["bond", "treasury", "gov", "money", "rate", "overnight"]) {
+        "short_bonds"
+    } else if has(&["10+", "15+", "20+", "25+", "long"]) && has(&["bond", "treasury"]) {
+        "long_bonds"
+    } else if has(&["emerging"]) && has(&["bond"]) {
+        "em_bonds"
+    } else if has(&["government bond", "govt bond", "gov bond", "treasury", "sovereign", "bund"]) {
+        "gov_bonds"
+    } else if has(&["real estate", "reit", "property"]) {
+        "real_estate"
+    } else if has(&["emerging"]) {
+        "em_stocks"
+    } else if has(&["small cap", "smallcap", "small-cap", "russell 2000"]) {
+        "small_caps"
+    } else if has(&["nasdaq", "technology", "tech ", "growth"]) {
+        "growth_stocks"
+    } else if has(&["value", "dividend"]) {
+        "value_stocks"
+    } else if has(&["s&p 500", "s&p500", "usa", "u.s.", "us equity", "msci us", "america"]) {
+        "us_stocks"
+    } else if has(&["europe", "stoxx", "eurozone", "euro area", "dax", "cac"]) {
+        "europe_stocks"
+    } else if has(&["world", "acwi", "global", "all country", "ftse all"]) {
+        "world_stocks"
+    } else {
+        return None;
+    };
+    Some(kind)
+}
+
+/// A single company's shares, by where it is listed: a guess from its name
+/// (Inc., plc, N.V. and the like) and the currency it trades in.
+pub fn company(name: &str, currency: Option<&str>) -> Option<&'static str> {
+    let n = format!(" {} ", name.to_lowercase().replace([',', '.'], " "));
+    let marks = [" inc ", " corp ", " corporation ", " plc ", " ag ", " sa ", " s a ", " nv ", " n v ", " a/s ", " ab ", " asa ", " se ", " spa ", " ltd ", " limited ", " holding ", " holdings ", " group ", " co "];
+    if !marks.iter().any(|m| n.contains(m)) {
+        return None;
+    }
+    Some(match currency {
+        Some("USD") => "us_stocks",
+        Some("EUR" | "GBP" | "CHF" | "DKK" | "SEK" | "NOK" | "PLN" | "CZK" | "HUF" | "RON" | "BGN") => "europe_stocks",
+        _ => "world_stocks",
+    })
+}
+
+/// The levels of a reading, in force order.
+pub fn levels(reading: &Reading) -> [f64; 6] {
+    let mut x = [0.0; 6];
+    for (i, f) in FORCES.iter().enumerate() {
+        x[i] = reading.levels.get(*f).map(|d| to_f64(*d)).unwrap_or(0.0);
+    }
+    x
+}
+
+/// Saves a reading after checking every force is there and in range.
+pub fn set_reading(v: &mut Vault, reading: Reading) -> Result<()> {
+    for f in FORCES {
+        let level = reading.levels.get(f).ok_or_else(|| Error::user("positioning.missingForce").arg("force", f))?;
+        if *level < Decimal::from(-2) || *level > Decimal::from(2) {
+            return Err(Error::user("positioning.outOfRange").arg("force", f));
+        }
+    }
+    if let Some(key) = reading.levels.keys().find(|k| !FORCES.contains(&k.as_str())) {
+        return Err(Error::user("positioning.unknownForce").arg("force", key.clone()));
+    }
+    v.positioning.reading = Some(reading);
+    Ok(())
+}
+
+/// Sets what a holding counts as; `None` goes back to the app's guess.
+pub fn set_kind(v: &mut Vault, symbol: &str, kind: Option<&str>) -> Result<()> {
+    match kind {
+        Some(k) if !is_kind(k) => Err(Error::user("positioning.unknownKind").arg("kind", k)),
+        Some(k) => {
+            v.positioning.kinds.insert(symbol.to_owned(), k.to_owned());
+            Ok(())
+        }
+        None => {
+            v.positioning.kinds.remove(symbol);
+            Ok(())
+        }
+    }
+}
+
+struct Holding {
+    symbol: String,
+    name: String,
+    /// Where most of it is held, for a sale; empty for cash.
+    broker: String,
+    kind: Option<String>,
+    guessed: bool,
+    /// Guessed as one company's shares: never suggested to buy more of
+    /// as if it were a whole kind.
+    single: bool,
+    value: f64,
+}
+
+fn holdings(v: &Vault) -> Vec<Holding> {
+    let mut by_symbol: BTreeMap<String, (Holding, f64)> = BTreeMap::new();
+    for x in prices::valuations(&v.ledger, &v.prices) {
+        if x.units <= Decimal::ZERO {
+            continue;
+        }
+        let value = to_f64(x.value.unwrap_or(x.cost));
+        let name = v.ledger.instruments.get(&x.symbol).and_then(|i| i.name.clone()).unwrap_or_default();
+        let own = v.positioning.kinds.get(&x.symbol).cloned();
+        let fallback = if x.broker == metal::PHYSICAL {
+            Some(if x.symbol == "XAU" { "gold" } else { "commodities" })
+        } else if x.crypto {
+            Some("crypto")
+        } else {
+            guess(&x.symbol, &name)
+        };
+        let currency = x.quote.as_ref().map(|q| q.price.currency.to_string()).or_else(|| v.ledger.instruments.get(&x.symbol).and_then(|i| i.currency.as_ref()).map(|c| c.to_string()));
+        let single = fallback.is_none() && company(&name, currency.as_deref()).is_some();
+        let fallback = fallback.or_else(|| company(&name, currency.as_deref()));
+        let guessed = own.is_none();
+        let kind = own.or(fallback.map(str::to_owned));
+        let entry = by_symbol.entry(x.symbol.clone()).or_insert_with(|| (Holding { symbol: x.symbol.clone(), name, broker: x.broker.clone(), kind, guessed, single, value: 0.0 }, 0.0));
+        entry.0.value += value;
+        if value > entry.1 {
+            entry.1 = value;
+            entry.0.broker = x.broker.clone();
+        }
+    }
+    let mut out: Vec<Holding> = by_symbol.into_values().map(|(h, _)| h).collect();
+    let (cash, _) = whatif::starting_point(&v.ledger, &v.prices);
+    if cash > 0.0 {
+        out.push(Holding { symbol: String::new(), name: String::new(), broker: String::new(), kind: Some("cash".into()), guessed: false, single: false, value: cash });
+    }
+    out.sort_by(|a, b| b.value.total_cmp(&a.value));
+    out
+}
+
+fn round(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0 + 0.0
+}
+
+/// Value-weighted fit of (kind, value) pairs.
+fn mix(parts: &[(String, f64)], x: &[f64; 6]) -> f64 {
+    let total: f64 = parts.iter().map(|p| p.1).sum();
+    if total <= 0.0 {
+        return 0.0;
+    }
+    parts.iter().map(|(k, w)| w / total * fit(k, x)).sum()
+}
+
+fn worst(parts: &[(String, f64)]) -> (&'static str, f64) {
+    REGIMES.iter().map(|(id, x)| (*id, mix(parts, x))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or(("", 0.0))
+}
+
+/// The positioning page in one value: the conditions used, each holding's
+/// fit, the mix in each regime, and up to two moves of `share` percent.
+/// `regime` picks one of the eight instead of today's reading; `given`
+/// overrides the levels outright.
+pub fn analyse(v: &Vault, regime: Option<&str>, given: Option<[f64; 6]>, share: f64, today: NaiveDate) -> Result<Value> {
+    let reading = v.positioning.reading.as_ref();
+    let x = match (given, regime) {
+        (Some(x), _) => x,
+        (None, Some(r)) if r != "now" => REGIMES.iter().find(|(id, _)| *id == r).map(|(_, x)| *x).ok_or_else(|| Error::user("positioning.unknownRegime").arg("regime", r))?,
+        _ => reading.map(levels).unwrap_or([0.0; 6]),
+    };
+    let all = holdings(v);
+    let counted: Vec<&Holding> = all.iter().filter(|h| h.kind.is_some()).collect();
+    let parts: Vec<(String, f64)> = counted.iter().map(|h| (h.kind.clone().unwrap_or_default(), h.value)).collect();
+    let total: f64 = parts.iter().map(|p| p.1).sum();
+    let now = mix(&parts, &x);
+    let regimes: Vec<(&str, f64)> = REGIMES.iter().map(|(id, rx)| (*id, mix(&parts, rx))).collect();
+    let best = regimes.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|r| r.0);
+    let (weak, weak_fit) = worst(&parts);
+    let weak_x = REGIMES.iter().find(|r| r.0 == weak).map(|r| r.1).unwrap_or([0.0; 6]);
+
+    // Moves: sell part of one holding, buy one kind.
+    let step = if total < 20_000.0 { 100.0 } else { 500.0 };
+    let size = ((total * share / 100.0 / step).round() * step).max(step);
+    let move_of = |key: &str, sell: &Holding, buy: &str| -> Value {
+        let amount = size.min((sell.value / step).floor() * step).max(0.0);
+        let mut after = parts.clone();
+        if let Some(i) = counted.iter().position(|h| h.symbol == sell.symbol) {
+            after[i].1 -= amount;
+        }
+        after.push((buy.to_owned(), amount));
+        let (_, weak_after) = worst(&after);
+        // A holding of the bought kind at a broker, to buy more of it.
+        let into = counted.iter().filter(|h| h.kind.as_deref() == Some(buy) && !h.single && !h.broker.is_empty() && h.broker != metal::PHYSICAL).max_by(|a, b| a.value.total_cmp(&b.value));
+        let broker = if sell.broker.is_empty() || sell.broker == metal::PHYSICAL { counted.iter().find(|h| !h.broker.is_empty() && h.broker != metal::PHYSICAL).map(|h| h.broker.clone()).unwrap_or_default() } else { sell.broker.clone() };
+        json!({
+            "kind": key,
+            "amount": amount,
+            "sell": { "symbol": sell.symbol, "name": sell.name, "kind": sell.kind, "broker": sell.broker, "value": round(sell.value) },
+            "buy": { "kind": buy, "symbol": into.map(|h| h.symbol.clone()), "name": into.map(|h| h.name.clone()), "broker": into.map(|h| h.broker.clone()).unwrap_or(broker) },
+            "fit_now": { "before": round(now), "after": round(mix(&after, &x)) },
+            "fit_weakest": { "regime": weak, "before": round(weak_fit), "after": round(weak_after) },
+        })
+    };
+    let mut moves = Vec::new();
+    let sellable = |h: &&&Holding| h.value >= step;
+    let lowest = |cx: &[f64; 6], skip: &str| counted.iter().filter(sellable).filter(|h| h.kind.as_deref() != Some(skip)).min_by(|a, b| fit(a.kind.as_deref().unwrap_or(""), cx).total_cmp(&fit(b.kind.as_deref().unwrap_or(""), cx))).copied();
+    let mut lean_buy = "";
+    if total > 0.0 {
+        let top = KINDS.iter().max_by(|a, b| fit(a.0, &x).total_cmp(&fit(b.0, &x))).map(|k| k.0).unwrap_or("cash");
+        if let Some(sell) = lowest(&x, top)
+            && fit(top, &x) > fit(sell.kind.as_deref().unwrap_or(""), &x) + 0.5
+        {
+            lean_buy = top;
+            moves.push(move_of("lean", sell, top));
+        }
+        let held: Vec<&str> = counted.iter().filter_map(|h| h.kind.as_deref()).collect();
+        let cover = KINDS.iter().filter(|k| k.0 != lean_buy && !held.contains(&k.0)).max_by(|a, b| fit(a.0, &weak_x).total_cmp(&fit(b.0, &weak_x))).map(|k| k.0);
+        if let Some(buy) = cover
+            && let Some(sell) = lowest(&weak_x, buy)
+            && fit(buy, &weak_x) > fit(sell.kind.as_deref().unwrap_or(""), &weak_x) + 0.5
+        {
+            moves.push(move_of("cover", sell, buy));
+        }
+    }
+
+    let reading_out = reading.map(|r| {
+        let age = (today - r.date).num_days();
+        json!({ "date": r.date, "age_days": age, "stale": age > STALE_DAYS, "by": r.by, "levels": levels(r).map(round), "notes": r.notes })
+    });
+    let left_out: Vec<Value> = private::valuations(v).into_iter().filter(|p| p.open).map(|p| json!({ "name": p.holding.name, "value": round(to_f64(p.value.unwrap_or(p.cost))) })).collect();
+    Ok(json!({
+        "forces": FORCES,
+        "levels": x.map(round),
+        "regime": regime.unwrap_or("now"),
+        "reading": reading_out,
+        "stale_after_days": STALE_DAYS,
+        "total": round(total),
+        "fit": round(now),
+        "holdings": counted.iter().map(|h| json!({ "symbol": h.symbol, "name": h.name, "broker": h.broker, "kind": h.kind, "guessed": h.guessed, "value": round(h.value), "share": round(if total > 0.0 { h.value / total * 100.0 } else { 0.0 }), "fit": round(fit(h.kind.as_deref().unwrap_or(""), &x)) })).collect::<Vec<_>>(),
+        "unclassified": all.iter().filter(|h| h.kind.is_none()).map(|h| json!({ "symbol": h.symbol, "name": h.name, "value": round(h.value) })).collect::<Vec<_>>(),
+        "left_out": left_out,
+        "regimes": regimes.iter().map(|(id, f)| json!({ "id": id, "fit": round(*f), "levels": REGIMES.iter().find(|r| r.0 == *id).map(|r| r.1) })).collect::<Vec<_>>(),
+        "best": best,
+        "weakest": weak,
+        "moves": moves,
+        "kinds": KINDS.iter().map(|k| k.0).collect::<Vec<_>>(),
+        "note": "Fit is a rule of thumb from -3 (poor) to +3 (strong): each kind's sensitivity to the six forces times the conditions, plus a small long-run return term; the mix is weighted by value. Sensitivities are judgement, not fitted to data, and ignore valuations. Private holdings are left out.",
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guesses_common_funds() {
+        assert_eq!(guess("VWCE", ""), Some("world_stocks"));
+        assert_eq!(guess("XYZ", "Xtrackers II Eurozone Government Bond UCITS ETF"), Some("gov_bonds"));
+        assert_eq!(guess("ABC", "iShares $ Treasury Bond 1-3yr"), Some("short_bonds"));
+        assert_eq!(guess("ABC", "Physical Gold ETC"), Some("gold"));
+        assert_eq!(guess("ABC", "Some company plc"), None);
+        assert_eq!(company("Microsoft Corp.", Some("USD")), Some("us_stocks"));
+        assert_eq!(company("Novo Nordisk A/S", Some("DKK")), Some("europe_stocks"));
+        assert_eq!(company("Vanguard FTSE All-World", Some("EUR")), None);
+    }
+
+    #[test]
+    fn stocks_fit_goldilocks_and_bonds_fit_recessions() {
+        let g = REGIMES[0].1;
+        let r = REGIMES[3].1;
+        assert!(fit("world_stocks", &g) > fit("gov_bonds", &g));
+        assert!(fit("gov_bonds", &r) > fit("world_stocks", &r));
+    }
+}

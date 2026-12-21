@@ -3,6 +3,14 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.19.0 — 2026-12-21
+
+- Positioning replaces Your CFO. It shows where your money sits against today's economic conditions (growth, inflation, real interest rates, market stress, the US dollar and money printing for debt): your mix's fit now and in eight kinds of conditions, its weakest spot, and up to two moves (sell part of one holding, buy what fits better) with the fit before and after. Add a move to your investment plans in one click; you still place every order at your broker. Each holding's kind is guessed from its name and you can correct it. The app works out every figure.
+- Update with Claude: with Claude Code set up in the assistant, Claude reads today's conditions from public pages, each level with why and its source, and you accept the reading before it is saved. It is sent none of your holdings or amounts. Without Claude Code, set the levels by hand. The reading counts as out of date after 30 days.
+- Portfolio map: every holding as a tile the size of its value, grouped by kind, coloured by gain, by fit today or by kind, with a table of the same.
+- Update prices with Claude, on the Overview: Claude looks up the latest prices of your holdings and exchange rates on public pages and shows each with its page; nothing changes until you accept. It is sent only tickers, ISINs and currencies.
+- Your CFO, its briefing, its check-in when a file opens and the "ask your CFO" buttons are gone. The assistant (bottom right) and the connection to your own AI tool stay. The MCP tools gain positioning, set_market_reading and set_holding_kind.
+
 ## 0.18.0 — 2026-12-15
 
 - Foreign cash you exchange or move leaves at what it was booked at. The difference from what you get is booked as a realised exchange gain or loss (Income:CurrencyExchange), so an account you empty shows nothing left over. This applies to currency exchanges your CFO records and to those in IBKR statements. The Overview's currency effect on cash includes these realised results.

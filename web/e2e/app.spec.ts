@@ -131,62 +131,6 @@ test('crypto sales get their own part of the declaration', async ({ page }) => {
   await expect(page.getByRole('row', { name: /BTC/ }).getByText('Taxable')).toBeVisible()
 })
 
-test('on the website the CFO explains it needs the desktop app', async ({ page }) => {
-  await page.goto('/app/#example')
-  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
-  await expect(page.getByRole('link', { name: 'Download the desktop app' })).toBeVisible()
-})
-
-test('your CFO reads the whole picture, briefs you and answers follow-ups', async ({ page }) => {
-  // Stands in for the desktop app with a model on this computer.
-  await page.addInitScript(() => {
-    const w = window as unknown as Record<string, unknown>
-    const sent: string[] = []
-    w.__sent = sent
-    const briefing = {
-      headline: 'You are in good shape, but the car loan costs more than your investments earn.',
-      summary: 'Net worth is healthy and the emergency fund is covered.',
-      actions: [
-        { title: 'Pay down the car loan', why: 'It costs 6.9% a year.', impact: 'A sure 6.9% return', priority: 'now' },
-        { title: 'Invest idle cash', why: 'Cash above the emergency fund loses value.', impact: 'Growth over time', priority: 'soon' },
-      ],
-      watch: ['A large share in one fund'],
-      risks: [{ area: 'Market fall', level: 'high', summary: 'A 30% fall would cost about 9,000 EUR.', action: 'Keep the emergency fund in cash.' }, { area: 'Currency', level: 'low', summary: 'Almost all in EUR.', action: 'Nothing needed.' }],
-      questions: ['Do I want to keep the car loan?'],
-    }
-    w.__TAURI_INTERNALS__ = {
-      invoke: async (cmd: string, args: { request?: { method: string; url: string; body?: { messages: { content: string }[] } } }) => {
-        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
-        if (cmd !== 'model_request') return null
-        const req = args.request!
-        if (req.method === 'GET') return { status: 200, body: req.url.includes('11434') ? JSON.stringify({ models: [{ name: 'fake:latest' }] }) : '{}' }
-        const text = req.body!.messages.map((m) => m.content).join('\n')
-        sent.push(text)
-        const content = text.includes('Write a short briefing') ? '```json\n' + JSON.stringify(briefing) + '\n```' : 'Paying it down first is a sure return; keep the emergency fund intact.'
-        return { status: 200, body: JSON.stringify({ choices: [{ message: { content } }] }) }
-      },
-    }
-  })
-  await page.goto('/app/#example')
-  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
-  await page.getByRole('button', { name: 'Find models on this computer' }).click()
-  await page.getByRole('button', { name: /Use fake:latest/ }).click()
-  await expect(page.getByText('Nothing leaves this computer.')).toBeVisible()
-  await page.getByRole('button', { name: 'Get a briefing' }).click()
-  await expect(page.getByRole('heading', { name: /car loan costs more/ })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Pay down the car loan' })).toBeVisible()
-  const sent = () => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent)
-  // The model gets the app's own figures, including the signals.
-  expect((await sent())[0]).toContain('"high_interest_debt"')
-  expect((await sent())[0]).toContain('"if_markets_fall_30_percent"')
-  const risks = page.getByRole('region', { name: 'Your risks' })
-  await expect(risks.getByText('A 30% fall would cost about 9,000 EUR.')).toBeVisible()
-  await expect(risks.getByText('High', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Ask about this' }).first().click()
-  await expect(page.getByText('Paying it down first is a sure return')).toBeVisible()
-  expect((await sent())[1]).toContain('virtual CFO')
-})
-
 test('any password is allowed, with advice on how strong it is', async ({ page }) => {
   await page.goto('/app/')
   await page.getByRole('button', { name: 'Create a new file' }).click()
@@ -199,78 +143,6 @@ test('any password is allowed, with advice on how strong it is', async ({ page }
   await password.fill('abc')
   await page.getByLabel('Repeat password').fill('abc')
   await expect(page.getByText('Use at least 10 characters.')).toHaveCount(0)
-})
-
-test('your CFO can use Claude Code with your own sign-in', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as Record<string, unknown>
-    const asked: { system: string; prompt: string }[] = []
-    w.__asked = asked
-    w.__TAURI_INTERNALS__ = {
-      invoke: async (cmd: string, args: { system: string; prompt: string; request?: { method: string } }) => {
-        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
-        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
-        if (cmd === 'model_request') return { status: 404, body: '' }
-        if (cmd === 'claude_code_ask') {
-          asked.push(args)
-          return JSON.stringify({ headline: 'The car loan comes first.', summary: '', actions: [{ title: 'Pay down the car loan', why: '6.9%', impact: 'sure return', priority: 'now' }], watch: [], questions: [] })
-        }
-        return null
-      },
-    }
-  })
-  await page.goto('/app/#example')
-  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
-  await page.getByRole('button', { name: 'Find models on this computer' }).click()
-  await page.getByRole('button', { name: /Use Claude Code/ }).click()
-  await expect(page.getByText('Your figures are sent to Anthropic (Claude Code).')).toBeVisible()
-  await page.getByRole('button', { name: 'Get a briefing' }).click()
-  await expect(page.getByRole('heading', { name: 'The car loan comes first.' })).toBeVisible()
-  const asked = await page.evaluate(() => (window as unknown as { __asked: { system: string; prompt: string }[] }).__asked)
-  expect(asked[0].system).toContain('virtual CFO')
-  expect(asked[0].prompt).toContain('"high_interest_debt"')
-})
-
-test('your CFO draws charts in the briefing and in answers', async ({ page }) => {
-  await page.addInitScript(() => {
-    const briefing = {
-      headline: 'You are in good shape.',
-      summary: '',
-      actions: [],
-      watch: [],
-      questions: [],
-      charts: [
-        { type: 'share', title: 'Where your money is', unit: 'EUR', items: [{ label: 'Securities', value: 30000 }, { label: 'Cash', value: 10000 }] },
-        { type: 'bar', title: 'Emergency fund', unit: 'EUR', items: [{ label: 'Cash', value: 10000, target: 12000 }] },
-        { type: 'nonsense', title: 'Dropped' },
-      ],
-    }
-    const answer = 'Here is the trend.\n```chart\n{"type":"line","title":"Net worth","unit":"EUR","labels":["Jan","Feb","Mar"],"series":[{"name":"Net worth","values":[1,2,3]}]}\n```\nIt keeps rising.'
-    ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
-      invoke: async (cmd: string, args: { system: string }) => {
-        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
-        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
-        if (cmd === 'model_request') return { status: 404, body: '' }
-        if (cmd === 'claude_code_ask') return args.system.includes('```chart') ? answer : JSON.stringify(briefing)
-        return null
-      },
-    }
-  })
-  await page.goto('/app/#example')
-  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
-  await page.getByRole('button', { name: 'Find models on this computer' }).click()
-  await page.getByRole('button', { name: /Use Claude Code/ }).click()
-  await page.getByRole('button', { name: 'Get a briefing' }).click()
-  const charts = page.getByRole('region', { name: 'Charts' })
-  await expect(charts.locator('figure')).toHaveCount(2)
-  await expect(charts.getByRole('img', { name: 'Where your money is' })).toBeVisible()
-  await expect(charts.getByText('75%').first()).toBeVisible()
-  await expect(charts.getByText('Emergency fund')).toBeVisible()
-  await page.getByLabel('Ask about a decision').fill('How is my net worth going?')
-  await page.keyboard.press('Enter')
-  await expect(page.getByRole('img', { name: 'Net worth' })).toBeVisible()
-  await expect(page.getByText('It keeps rising.')).toBeVisible()
-  await expect(page.getByText('```chart')).toHaveCount(0)
 })
 
 test('crypto has its own tab and slice of net worth', async ({ page }) => {
@@ -298,133 +170,6 @@ test('Settings shows the version and checks for updates on demand', async ({ pag
   await page.getByRole('button', { name: 'Check for updates' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Investor 0.7.0 is available.' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Restart to update' }).first()).toBeVisible()
-})
-
-test('your CFO offers to do the bookkeeping, and Claude Code records a transfer you approve', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as Record<string, unknown>
-    const asked: { system: string; prompt: string }[] = []
-    w.__asked = asked
-    w.__TAURI_INTERNALS__ = {
-      invoke: async (cmd: string, args: { system: string; prompt: string }) => {
-        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
-        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
-        if (cmd === 'model_request') return { status: 404, body: '' }
-        if (cmd === 'claude_code_ask') {
-          asked.push(args)
-          if (args.prompt.includes('Result of move_money')) return 'Recorded: 500 EUR moved to IBKR.'
-          return 'I will record it.\n\n```tool\n{"name": "move_money", "args": {"from": "Savings account", "to": "IBKR", "amount": "500", "currency": "EUR", "fee": "2"}}\n```'
-        }
-        return null
-      },
-    }
-  })
-  await page.goto('/app/#example')
-  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
-  await page.getByRole('button', { name: 'Find models on this computer' }).click()
-  await page.getByRole('button', { name: /Use Claude Code/ }).click()
-  await expect(page.getByRole('heading', { name: 'I can do this for you' })).toBeVisible()
-  await page.getByRole('button', { name: 'Record a transfer' }).click()
-  await expect(page.getByText('I will record it.')).toBeVisible()
-  await expect(page.getByText('```tool')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Approve' }).click()
-  await expect(page.getByText('Recorded: 500 EUR moved to IBKR.')).toBeVisible()
-  const asked = await page.evaluate(() => (window as unknown as { __asked: { system: string; prompt: string }[] }).__asked)
-  expect(asked[0].system).toContain('"move_money"')
-
-  await page.locator('aside nav').getByRole('button', { name: 'Ledger' }).click()
-  await page.getByPlaceholder(/filter|search/i).fill('Transfer')
-  await expect(page.getByRole('button', { name: 'Transfer 500 EUR from Savings account to IBKR' })).toBeVisible()
-  await expect(page.getByText('Transfer fee 2 EUR from Savings account')).toBeVisible()
-  await page.getByRole('button', { name: 'Assets:Cash:IBKR:EUR' }).first().click()
-  await expect(page.getByRole('heading', { name: 'Assets:Cash:IBKR:EUR' })).toBeVisible()
-  await expect(page.getByText(/postings/)).toBeVisible()
-  await page.getByRole('button', { name: 'IBKR' }).click()
-  await expect(page.getByRole('heading', { name: 'Assets:Cash:IBKR' })).toBeVisible()
-  await page.getByRole('button', { name: /All entries/ }).click()
-  await expect(page.getByRole('tab', { name: 'Journal' })).toBeVisible()
-})
-
-test('with Claude Code your CFO looks up prices and rates on the web and updates them once you approve', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as Record<string, unknown>
-    const asked: { system: string; prompt: string; web?: boolean }[] = []
-    w.__asked = asked
-    const today = new Date().toISOString().slice(0, 10)
-    const call = { name: 'update_prices', args: { prices: [{ symbol: 'VWCE', price: '150.25', currency: 'EUR', date: today, source: 'https://www.example-exchange.com/vwce' }], rates: [{ currency: 'USD', per_base: '1.25', date: today, source: 'https://www.ecb.europa.eu/rates' }] } }
-    w.__TAURI_INTERNALS__ = {
-      invoke: async (cmd: string, args: { system: string; prompt: string; web?: boolean }) => {
-        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
-        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
-        if (cmd === 'model_request') return { status: 404, body: '' }
-        if (cmd === 'claude_code_ask') {
-          asked.push(args)
-          if (args.prompt.includes('Result of update_prices')) return 'Updated VWCE and the USD rate.'
-          return `I looked them up.\n\n\`\`\`tool\n${JSON.stringify(call)}\n\`\`\``
-        }
-        return null
-      },
-    }
-  })
-  await page.goto('/app/#example')
-  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
-  await page.getByRole('button', { name: 'Find models on this computer' }).click()
-  await page.getByRole('button', { name: /Use Claude Code/ }).click()
-  await page.getByRole('button', { name: 'Update rates and prices' }).click()
-  await expect(page.getByText('I looked them up.')).toBeVisible()
-  await expect(page.getByText(/VWCE · 150.25 · EUR/)).toBeVisible()
-  await expect(page.getByText(/example-exchange\.com/)).toBeVisible()
-  await page.getByRole('button', { name: 'Approve' }).click()
-  await expect(page.getByText('Updated VWCE and the USD rate.')).toBeVisible()
-  const asked = await page.evaluate(() => (window as unknown as { __asked: { system: string; web?: boolean }[] }).__asked)
-  expect(asked[0].web).toBe(true)
-  expect(asked[0].system).toContain('WebSearch')
-  expect(asked[0].system).toContain('offer to look them up')
-
-  await page.locator('aside nav').getByRole('button', { name: 'Overview' }).click()
-  await expect(page.getByText('150.25').first()).toBeVisible()
-})
-
-test('you can ask your CFO about a journal entry, and it corrects how it is filed once you approve', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as Record<string, unknown>
-    const asked: { system: string; prompt: string }[] = []
-    w.__asked = asked
-    w.__TAURI_INTERNALS__ = {
-      invoke: async (cmd: string, args: { system: string; prompt: string }) => {
-        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
-        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
-        if (cmd === 'model_request') return { status: 404, body: '' }
-        if (cmd === 'claude_code_ask') {
-          asked.push(args)
-          const id = /JE-\d+/.exec(args.prompt)?.[0]
-          if (args.prompt.includes('Result of reclassify_entry')) return `${id} now reads as a bank fee.`
-          if (args.prompt.includes('Result of journal')) return `It is filed as a deposit.\n\n\`\`\`tool\n{"name": "reclassify_entry", "args": {"id": "${id}", "description": "Fee 2 EUR"}}\n\`\`\``
-          return `\`\`\`tool\n{"name": "journal", "args": {"id": "${id}"}}\n\`\`\``
-        }
-        return null
-      },
-    }
-  })
-  await page.goto('/app/#example')
-  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
-  await page.getByRole('button', { name: 'Find models on this computer' }).click()
-  await page.getByRole('button', { name: /Use Claude Code/ }).click()
-
-  await page.locator('aside nav').getByRole('button', { name: 'Ledger' }).click()
-  const entry = page.locator('aside.detail')
-  const id = (await entry.locator('.num').first().textContent())!.split(' ')[0]
-  await entry.getByRole('button', { name: 'Ask your CFO about this entry' }).click()
-  await expect(page.getByText(`Explain journal entry ${id}`)).toBeVisible()
-  await expect(page.getByText('It is filed as a deposit.')).toBeVisible()
-  await page.getByRole('button', { name: 'Approve' }).click()
-  await expect(page.getByText(`${id} now reads as a bank fee.`)).toBeVisible()
-  const asked = await page.evaluate(() => (window as unknown as { __asked: { system: string }[] }).__asked)
-  expect(asked[0].system).toContain('"reclassify_entry"')
-
-  await page.locator('aside nav').getByRole('button', { name: 'Ledger' }).click()
-  await page.getByPlaceholder(/filter|search/i).fill(id)
-  await expect(page.getByRole('button', { name: 'Fee 2 EUR' })).toBeVisible()
 })
 
 test('you plan an investment as several trades, record them, tick them off and finish the plan', async ({ page }) => {
@@ -473,190 +218,6 @@ test('you plan an investment as several trades, record them, tick them off and f
   await expect(pop).toHaveCount(0)
 })
 
-test('your CFO plans an investment and saves it once you approve', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as Record<string, unknown>
-    w.__TAURI_INTERNALS__ = {
-      invoke: async (cmd: string, args: { system: string; prompt: string }) => {
-        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
-        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
-        if (cmd === 'model_request') return { status: 404, body: '' }
-        if (cmd === 'claude_code_ask') {
-          if (args.prompt.includes('Result of save_investment')) return 'Saved your plan.'
-          const plan = { name: 'Monthly ETF buys', note: 'Spread over two months', steps: [{ side: 'buy', broker: 'IBKR', symbol: 'VWCE', amount: '500', currency: 'EUR', when: '2027-01-05' }, { side: 'buy', broker: 'IBKR', symbol: 'VWCE', amount: '500', currency: 'EUR', when: '2027-02-05' }] }
-          return `Here is a plan.\n\n\`\`\`tool\n${JSON.stringify({ name: 'save_investment', args: plan })}\n\`\`\``
-        }
-        return null
-      },
-    }
-  })
-  await page.goto('/app/#example')
-  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
-  await page.getByRole('button', { name: 'Find models on this computer' }).click()
-  await page.getByRole('button', { name: /Use Claude Code/ }).click()
-  await page.locator('aside nav').getByRole('button', { name: 'Plan an investment' }).click()
-  await page.getByRole('button', { name: 'Ask your CFO to plan' }).click()
-  await expect(page.getByText('Here is a plan.')).toBeVisible()
-  await page.getByRole('button', { name: 'Approve' }).click()
-  await expect(page.getByText('Saved your plan.')).toBeVisible()
-  await page.locator('aside nav').getByRole('button', { name: 'Plan an investment' }).click()
-  await expect(page.getByRole('article', { name: 'Monthly ETF buys' }).getByText('0 of 2 placed')).toBeVisible()
-})
-
-test('your CFO asks several questions you answer one by one, and shows tables as tables', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as Record<string, unknown>
-    const asked: { system: string; prompt: string }[] = []
-    w.__asked = asked
-    w.__TAURI_INTERNALS__ = {
-      invoke: async (cmd: string, args: { system: string; prompt: string }) => {
-        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
-        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
-        if (cmd === 'model_request') return { status: 404, body: '' }
-        if (cmd === 'claude_code_ask') {
-          asked.push(args)
-          if (args.prompt.includes('My answers:')) return 'Thanks, that settles it.'
-          const qs = [{ question: 'What is it for?', options: ['Retirement', 'Something sooner'] }, { question: 'All at once or in 6 parts?', options: ['At once', 'In 6 parts'] }, { question: 'Anything else?' }]
-          return `What the simulation shows:\n\n| | No change | At once |\n|---|---|---|\n| Expected in 2046 | 1 015 979 | 1 043 583 |\n\nBefore I preview the trades:\n\n\`\`\`questions\n${JSON.stringify(qs)}\n\`\`\``
-        }
-        return null
-      },
-    }
-  })
-  await page.goto('/app/#example')
-  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
-  await page.getByRole('button', { name: 'Find models on this computer' }).click()
-  await page.getByRole('button', { name: /Use Claude Code/ }).click()
-  await page.getByPlaceholder(/Ask/).first().fill('Help me invest the pounds')
-  await page.getByRole('button', { name: 'Send', exact: true }).click()
-
-  const table = page.getByRole('table').filter({ hasText: 'Expected in 2046' })
-  await expect(table.getByRole('cell', { name: '1 043 583' })).toBeVisible()
-  await expect(page.getByText('|---|')).toHaveCount(0)
-
-  await page.getByRole('button', { name: 'Retirement' }).click()
-  await page.getByLabel('Answer to question 2').fill('In 6 parts, monthly')
-  await expect(page.getByText('2 of 3 answered')).toBeVisible()
-  await page.getByRole('button', { name: 'Send answers' }).click()
-  await expect(page.getByText('Thanks, that settles it.')).toBeVisible()
-  await expect(page.getByText('Answers sent.')).toBeVisible()
-
-  const asked = await page.evaluate(() => (window as unknown as { __asked: { system: string; prompt: string }[] }).__asked)
-  expect(asked[0].system).toContain('the word questions')
-  const last = asked.at(-1)!.prompt
-  expect(last).toContain('1. What is it for?\n→ Retirement')
-  expect(last).toContain('2. All at once or in 6 parts?\n→ In 6 parts, monthly')
-  expect(last).not.toContain('Anything else?\n→')
-})
-
-test('answers sent while your CFO is still working wait and go out when it finishes', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as Record<string, unknown>
-    const asked: { system: string; prompt: string }[] = []
-    w.__asked = asked
-    w.__TAURI_INTERNALS__ = {
-      invoke: async (cmd: string, args: { system: string; prompt: string }) => {
-        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
-        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
-        if (cmd === 'model_request') return { status: 404, body: '' }
-        if (cmd === 'claude_code_ask') {
-          asked.push(args)
-          if (args.prompt.includes('My answers:')) return 'Got your answers.'
-          // Still working on the simulation while the questions are open.
-          if (args.prompt.includes('Result of portfolio')) return await new Promise((r) => setTimeout(() => r('The simulation is done.'), 1500))
-          return `While it runs:\n\n\`\`\`questions\n[{"question": "What is it for?", "options": ["Retirement"]}]\n\`\`\`\n\n\`\`\`tool\n{"name": "portfolio", "args": {}}\n\`\`\``
-        }
-        return null
-      },
-    }
-  })
-  await page.goto('/app/#example')
-  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
-  await page.getByRole('button', { name: 'Find models on this computer' }).click()
-  await page.getByRole('button', { name: /Use Claude Code/ }).click()
-  await page.getByPlaceholder(/Ask/).first().fill('Help me invest')
-  await page.getByRole('button', { name: 'Send', exact: true }).click()
-  await page.getByRole('button', { name: 'Retirement' }).click()
-  await page.getByRole('button', { name: 'Send answers' }).click()
-  await expect(page.getByText('Your CFO is still working')).toBeVisible()
-  await expect(page.getByText('The simulation is done.')).toBeVisible()
-  await expect(page.getByText('Got your answers.')).toBeVisible()
-  const asked = await page.evaluate(() => (window as unknown as { __asked: { system: string; prompt: string }[] }).__asked)
-  expect(asked[0].system).toContain('suitability check')
-  expect(asked.at(-1)!.prompt).toContain('→ Retirement')
-})
-
-test('your CFO proposes plans you compare, adjust and choose, with links that open', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as Record<string, unknown>
-    const asked: { system: string; prompt: string }[] = []
-    const opened: string[] = []
-    w.__asked = asked
-    w.__opened = opened
-    w.__TAURI_INTERNALS__ = {
-      invoke: async (cmd: string, args: { system: string; prompt: string; url: string }) => {
-        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
-        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
-        if (cmd === 'model_request') return { status: 404, body: '' }
-        if (cmd === 'open_url') return opened.push(args.url)
-        if (cmd === 'claude_code_ask') {
-          asked.push(args)
-          if (args.prompt.includes('I adjusted and chose')) return 'Good choice; tick each part off as you place it.'
-          const block = {
-            title: 'Investing the bonus',
-            years: 10,
-            options: [
-              { name: 'All at once', summary: 'Buy now.', pros: ['More time in the market'], cons: ['A fall right after hurts more'], steps: [{ side: 'buy', broker: 'IBKR', symbol: 'VWCE', amount: '3000', currency: 'EUR' }] },
-              { name: 'Bonds and shares', summary: 'Half in bonds.', pros: ['Smoother'], cons: ['Grows less'], steps: [{ side: 'buy', broker: 'IBKR', symbol: 'VWCE', amount: '1500', currency: 'EUR' }, { side: 'buy', broker: 'IBKR', symbol: 'AGGH', amount: '1500', currency: 'EUR', asset: { real_return: 1, volatility: 5 } }] },
-            ],
-          }
-          return `Two ways to go; see [the fund page](https://www.justetf.com/en/etf-profile.html?isin=IE00BK5BQT80) or https://example.org/fees.\n\n\`\`\`options\n${JSON.stringify(block)}\n\`\`\``
-        }
-        return null
-      },
-    }
-  })
-  await page.goto('/app/#example')
-  await page.locator('aside nav').getByRole('button', { name: 'Your CFO' }).click()
-  await page.getByRole('button', { name: 'Find models on this computer' }).click()
-  await page.getByRole('button', { name: /Use Claude Code/ }).click()
-  await page.getByPlaceholder(/Ask/).first().fill('How should I invest my bonus?')
-  await page.getByRole('button', { name: 'Send', exact: true }).click()
-
-  // Links open in the browser.
-  await page.getByRole('link', { name: 'the fund page' }).click()
-  await page.getByRole('link', { name: 'https://example.org/fees' }).click()
-  expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual(['https://www.justetf.com/en/etf-profile.html?isin=IE00BK5BQT80', 'https://example.org/fees'])
-
-  // Both plans and doing nothing, simulated side by side.
-  const compare = page.locator('table.compare')
-  await expect(compare.getByRole('columnheader', { name: 'All at once' })).toBeVisible()
-  await expect(compare.getByRole('columnheader', { name: 'No change' })).toBeVisible()
-  await expect(compare.getByText(/Expected in \d{4}/)).toBeVisible()
-  const expected = compare.locator('tbody tr').first()
-  const before = await expected.locator('td').nth(1).innerText()
-
-  // Adjust the first plan: spread it over 3 months.
-  const card = page.getByRole('article', { name: 'All at once' })
-  await card.getByRole('button', { name: 'Adjust' }).click()
-  await card.getByLabel('monthly parts').fill('3')
-  await card.getByRole('button', { name: 'Split into' }).click()
-  await expect(card.getByRole('group')).toHaveCount(3)
-  await card.getByRole('button', { name: 'Done' }).click()
-  await expect(card.getByText('Adjusted')).toBeVisible()
-  await expect(expected.locator('td').nth(1)).not.toHaveText(before)
-
-  await card.getByRole('button', { name: 'Choose this plan' }).click()
-  await expect(card.getByText('Chosen')).toBeVisible()
-  await expect(page.getByText('Good choice; tick each part off')).toBeVisible()
-  const asked = await page.evaluate(() => (window as unknown as { __asked: { system: string; prompt: string }[] }).__asked)
-  expect(asked[0].system).toContain('the word options')
-
-  await card.getByRole('button', { name: 'Open the plan' }).click()
-  const plan = page.getByRole('article').filter({ hasText: 'Investing the bonus: All at once' })
-  await expect(plan.getByText('0 of 3 placed')).toBeVisible()
-})
-
 test('a new bank balance says where the money came from, and the ledger shows the entry beside the list', async ({ page }) => {
   await page.goto('/app/#example')
   await page.getByRole('tab', { name: /Banks/ }).click()
@@ -677,4 +238,137 @@ test('a new bank balance says where the money came from, and the ledger shows th
   await expect(page.getByText('No entries match.')).toBeVisible()
   await page.getByRole('button', { name: 'Clear filters' }).click()
   await expect(page.getByRole('button', { name: 'Interest 10 GBP' })).toBeVisible()
+})
+
+// Stands in for the desktop app with Claude Code set up in the assistant.
+const claudeCode = (answer: string) => `
+  localStorage.setItem('investor.assistant-model', JSON.stringify({ kind: 'claude_code', url: '', model: 'Claude Code', apiKey: '' }))
+  const asked = []
+  window.__asked = asked
+  window.__TAURI_INTERNALS__ = {
+    invoke: async (cmd, args) => {
+      if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
+      if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
+      if (cmd === 'model_request') return { status: 404, body: '' }
+      if (cmd === 'claude_code_ask') {
+        asked.push(args)
+        return ${JSON.stringify(answer)}
+      }
+      return null
+    },
+  }
+`
+type Asked = { system: string; prompt: string; web?: boolean }
+const asked = (page: import('@playwright/test').Page) => page.evaluate(() => (window as unknown as { __asked: Asked[] }).__asked)
+
+test('positioning shows where your mix sits and moves you can add to a plan', async ({ page }) => {
+  await page.goto('/app/#example')
+  await page.locator('aside nav').getByRole('button', { name: 'Positioning' }).click()
+  await expect(page.getByRole('heading', { name: 'Positioning', level: 1 })).toBeVisible()
+  await expect(page.getByText('Today’s conditions have not been read yet.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Your mix in these conditions' })).toBeVisible()
+  await expect(page.getByRole('row', { name: /VWCE/ }).getByRole('combobox')).toHaveValue('world_stocks')
+  // On the website there is no Claude Code: the reading is set by hand.
+  await expect(page.getByRole('button', { name: 'Update with Claude' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Set by hand' }).click()
+  await page.getByRole('slider', { name: /^Inflation/ }).evaluate((el: HTMLInputElement) => {
+    el.value = '1.5'
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await page.getByRole('button', { name: 'Save reading' }).click()
+  await expect(page.getByText(/^Set by you on/)).toBeVisible()
+  await expect(page.locator('.forces').getByText('Strongly rising')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Stagflation', pressed: false }).first().click()
+  const move = page.locator('article.move').first()
+  await expect(move.getByRole('heading')).toBeVisible()
+  await expect(move.getByText(/→/).first()).toBeVisible()
+  const title = await move.getByRole('heading').textContent()
+  const ticker = move.getByRole('textbox', { name: 'Which instrument to buy' })
+  if (await ticker.count()) {
+    await move.getByRole('button', { name: 'Add to plan' }).click()
+    await expect(page.getByText('Type the ticker of the instrument you would buy first.')).toBeVisible()
+    await ticker.fill('sgld')
+  }
+  await move.getByRole('button', { name: 'Add to plan' }).click()
+  await expect(move.getByText('In your plans on Plan an investment')).toBeVisible()
+  await move.getByRole('button', { name: 'Open the plan' }).click()
+  await expect(page.getByRole('article', { name: title! })).toBeVisible()
+})
+
+test('Claude reads the markets for positioning without seeing your holdings, and you accept it', async ({ page }) => {
+  const reading = { date: '2026-12-21', levels: { growth: -0.4, inflation: 0.3, real_rates: 0.3, stress: 0.6, dollar: -0.5, printing: 0.8 }, notes: [{ force: 'growth', why: 'Euro area PMI at 48.', source: 'https://example.org/pmi' }] }
+  await page.addInitScript(claudeCode(JSON.stringify(reading)))
+  await page.goto('/app/#example/positioning')
+  await page.getByRole('button', { name: 'Update with Claude' }).click()
+  await expect(page.getByText(/Claude’s new reading/)).toBeVisible()
+  await expect(page.getByText('Euro area PMI at 48.')).toBeVisible()
+  const [call] = await asked(page)
+  expect(call.web).toBe(true)
+  expect(call.prompt).not.toContain('VWCE')
+  expect(call.system + call.prompt).not.toMatch(/units|portfolio|net worth/i)
+  await page.getByRole('button', { name: 'Accept new reading' }).click()
+  await expect(page.getByText(/^Read by Claude on/)).toBeVisible()
+  await page.getByText('Why these levels').click()
+  await expect(page.getByRole('link', { name: 'example.org' })).toBeVisible()
+})
+
+test('Claude updates prices from public pages once you accept, sent only tickers', async ({ page }) => {
+  const found = { prices: [{ symbol: 'VWCE', price: '150.10', currency: 'EUR', date: new Date().toISOString().slice(0, 10), source: 'https://www.boerse-frankfurt.de/etf/vwce' }], rates: [] }
+  await page.addInitScript(claudeCode(JSON.stringify(found)))
+  await page.goto('/app/#example')
+  await page.getByRole('button', { name: 'Update prices with Claude' }).click()
+  await expect(page.getByRole('heading', { name: 'Prices Claude found' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'boerse-frankfurt.de' })).toBeVisible()
+  const [call] = await asked(page)
+  expect(call.web).toBe(true)
+  expect(call.prompt).toContain('VWCE')
+  expect(call.prompt).not.toMatch(/"units"|"value"|"cost"/)
+  await page.getByRole('button', { name: 'Accept prices' }).click()
+  await expect(page.getByText('Prices updated.')).toBeVisible()
+  await expect(page.getByRole('row', { name: /^VWCE/ })).toContainText('€150.10')
+})
+
+test('the portfolio map shows every holding as a tile, coloured by gain, fit or kind', async ({ page }) => {
+  await page.goto('/app/#example')
+  await page.locator('aside nav').getByRole('button', { name: 'Portfolio map' }).click()
+  await expect(page.getByRole('heading', { name: 'Portfolio map', level: 1 })).toBeVisible()
+  const tile = page.getByRole('button', { name: /^World stocks: VWCE/ })
+  await expect(tile).toBeVisible()
+  await page.getByRole('button', { name: 'Kind' }).click()
+  await expect(page.getByText('Real assets')).toBeVisible()
+  await tile.click()
+  await expect(page.getByRole('status')).toContainText('VWCE')
+  await page.getByText('Show as a table').click()
+  await expect(page.getByRole('row', { name: /VWCE/ })).toBeVisible()
+})
+
+test('the assistant records a transfer with Claude Code once you approve', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('investor.assistant-model', JSON.stringify({ kind: 'claude_code', url: '', model: 'Claude Code', apiKey: '' }))
+    const w = window as unknown as Record<string, unknown>
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args: { prompt: string }) => {
+        if (cmd === 'bridge_next') return await new Promise((r) => setTimeout(() => r(null), 2000))
+        if (cmd === 'claude_code_path') return '/Users/me/.local/bin/claude'
+        if (cmd === 'model_request') return { status: 404, body: '' }
+        if (cmd === 'claude_code_ask') {
+          if (args.prompt.includes('Result of move_money')) return 'Recorded: 500 EUR moved to IBKR.'
+          return 'I will record it.\n\n```tool\n{"name": "move_money", "args": {"from": "Savings account", "to": "IBKR", "amount": "500", "currency": "EUR", "fee": "2"}}\n```'
+        }
+        return null
+      },
+    }
+  })
+  await page.goto('/app/#example')
+  await page.getByRole('button', { name: 'Assistant' }).click()
+  await page.getByRole('textbox', { name: 'Ask about your portfolio…' }).fill('Move 500 EUR from my savings account to IBKR, with a 2 EUR fee')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText('I will record it.')).toBeVisible()
+  await expect(page.getByText('```tool')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Approve' }).click()
+  await expect(page.getByText('Recorded: 500 EUR moved to IBKR.')).toBeVisible()
+  await page.locator('aside nav').getByRole('button', { name: 'General ledger' }).click()
+  await page.getByPlaceholder(/filter|search/i).fill('Transfer')
+  await expect(page.getByRole('button', { name: 'Transfer 500 EUR from Savings account to IBKR' })).toBeVisible()
 })

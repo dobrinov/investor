@@ -1,5 +1,5 @@
-// Investment plans are saved through the same tool the CFO uses, so the app
-// and the CFO check them the same way.
+// Investment plans are saved through the same tool the assistant uses, so the
+// app and the assistant check them the same way.
 import type { Investment, PlannedTrade } from './core'
 import { app } from './state.svelte'
 

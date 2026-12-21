@@ -11,8 +11,7 @@
   import { date, money, rate as formatRate, units } from '../lib/format'
   import { i18n, t } from '../lib/i18n.svelte'
   import { app } from '../lib/state.svelte'
-  import { available, canLookUp } from '../lib/assistant.svelte'
-  import { cfo } from '../lib/cfo.svelte'
+  import ClaudePrices from '../components/ClaudePrices.svelte'
   import { ageDays, currenciesNeeded, noticed, STALE_DAYS, type Noticed } from '../lib/noticed'
 
   const s = $derived(app.snapshot!)
@@ -92,13 +91,10 @@
   const pricesFrom = $derived(traded.map((v) => v.quote?.date).filter((d): d is string => !!d).sort()[0])
   const longToday = $derived(new Intl.DateTimeFormat(i18n.lang, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date()))
 
-  // Things that need the person: what the app finds in the books, and what
-  // the CFO's last briefing found risky.
+  // Things that need the person, as the app finds them in the books.
   const found = $derived(noticed(s))
-  const risks = $derived((cfo.briefing?.risks ?? []).filter((r) => r.level !== 'low'))
   type Item = { id: string; level: 'high' | 'soon'; text: string; action?: string; run?: () => void }
   const items = $derived<Item[]>([
-    ...risks.map((r, i): Item => ({ id: `risk:${i}`, level: r.level === 'high' ? 'high' : 'soon', text: r.summary ? `${r.area}: ${r.summary}` : r.area, action: t('overview.seeRisks'), run: openCfo })),
     ...found.map((n): Item => ({ id: n.id, level: n.level, text: n.text, action: actionFor(n), run: () => runFor(n) })),
   ])
   let showAll = $state(false)
@@ -122,19 +118,8 @@
     else showDebt()
   }
 
-  // With a CFO set up, it can update every old price in one conversation.
-  const oldPrices = $derived([...new Set(found.filter((n) => n.kind === 'price').map((n) => (n.kind === 'price' ? n.symbol : '')))])
-  const cfoReady = available && !!cfo.settings
-
-  function openCfo(): void {
-    app.view = 'cfo'
-    window.scrollTo(0, 0)
-  }
-
-  function askCfo(): void {
-    openCfo()
-    void cfo.ask(canLookUp(cfo.settings) ? t('cfo.offer.fetchAsk') : t('cfo.offer.pricesAsk', { symbols: oldPrices.join(', ') }))
-  }
+  // Claude can update every old price and rate at once, from public pages.
+  const old = $derived(found.filter((n) => n.kind === 'price' || n.kind === 'rate').length)
 
   function fixPrice(v: Valuation): void {
     tab = v.crypto ? 'crypto' : 'securities'
@@ -235,9 +220,8 @@
       <span class="first-up">{longToday}</span> · {t('overview.subtitle', { currency: base })}{#if pricesFrom}{' · '}{t('overview.pricesFrom', { date: date(pricesFrom) })}{/if}
     </p>
   </div>
-  {#if cfoReady && oldPrices.length}<button class="btn ghost" onclick={askCfo}>{t('overview.attn.cfoPrices')}</button>{/if}
-  {#if cfoReady}<button class="btn" onclick={openCfo}>{t('overview.askCfo')}</button>{/if}
 </header>
+{#if s.entries.length}<ClaudePrices {old} />{/if}
 
 {#if s.entries.length === 0}
   <section class="card empty">

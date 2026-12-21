@@ -2,8 +2,6 @@
   // A symbol such as VUAA that opens quick details: what the books know about
   // it (name, ISIN, what you hold and its last price with where it came
   // from), links to read more, and a question for your CFO.
-  import { available } from '../lib/assistant.svelte'
-  import { cfo } from '../lib/cfo.svelte'
   import { date, money, units as formatUnits } from '../lib/format'
   import { t } from '../lib/i18n.svelte'
   import { openLink } from '../lib/investments'
@@ -29,7 +27,6 @@
   const fullName = $derived(name || instrument?.name || '')
   const code = $derived(isin || instrument?.isin || '')
   const base = $derived(s?.settings.base_currency ?? 'EUR')
-  const cfoReady = available && !!cfo.settings
 
   const justEtf = $derived(code ? `https://www.justetf.com/en/etf-profile.html?isin=${encodeURIComponent(code)}` : `https://www.justetf.com/en/search.html?search=ETFS&query=${encodeURIComponent(symbol)}`)
   const search = $derived(`https://www.google.com/search?q=${encodeURIComponent([symbol, code, fullName].filter(Boolean).join(' '))}`)
@@ -42,12 +39,6 @@
     }
   }
 
-  function ask(): void {
-    open = false
-    app.view = 'cfo'
-    window.scrollTo(0, 0)
-    void cfo.ask(t('symbol.askText', { symbol: [symbol, fullName].filter(Boolean).join(' · ') }))
-  }
 
   $effect(() => {
     if (!open) return
@@ -96,7 +87,6 @@
       <div class="links">
         <button type="button" class="link" onclick={() => openLink(justEtf)}>{t('symbol.justEtf')} ↗</button>
         <button type="button" class="link" onclick={() => openLink(search)}>{t('symbol.search')} ↗</button>
-        {#if cfoReady}<button type="button" class="link" onclick={ask}>{t('symbol.ask')}</button>{/if}
       </div>
     </div>
   {/if}

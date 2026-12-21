@@ -206,7 +206,7 @@ export function canLookUp(settings: ModelSettings | null): boolean {
   return settings?.kind === 'claude_code'
 }
 
-async function claudeCode(_s: ModelSettings, system: string, items: Item[], tools: AssistantTool[]): Promise<Turn> {
+async function claudeCode(_s: ModelSettings, system: string, items: Item[], tools: AssistantTool[], web = tools.length > 0): Promise<Turn> {
   const transcript = items
     .map((i) =>
       i.role === 'user'
@@ -218,8 +218,7 @@ async function claudeCode(_s: ModelSettings, system: string, items: Item[], tool
     .join('\n\n')
   const prompt = items.length === 1 && items[0].role === 'user' ? items[0].text : `The conversation so far:\n\n${transcript}\n\nContinue: answer the person's last message, or carry on from the tool results.`
   const listed = tools.map((t) => ({ name: t.name, description: t.description, args: (t.input_schema as { properties?: unknown }).properties ?? {} }))
-  const web = tools.length > 0
-  const full = web ? `${system}\n\n${TOOL_PROTOCOL}\n${JSON.stringify(listed)}\n\n${WEB_PROTOCOL}` : system
+  const full = tools.length ? `${system}\n\n${TOOL_PROTOCOL}\n${JSON.stringify(listed)}\n\n${WEB_PROTOCOL}` : system
   const answer = (await invoke!('claude_code_ask', { system: full, prompt, web })) as string
   const { text, calls } = toolBlocks(answer)
   return { text, calls, raw: answer }
@@ -229,9 +228,11 @@ function provider(kind: ModelKind) {
   return kind === 'anthropic' ? anthropic : kind === 'claude_code' ? claudeCode : openaiCompatible
 }
 
-/** One answer to one message, without tools, e.g. for a briefing. */
-export async function complete(settings: ModelSettings, system: string, text: string): Promise<string> {
-  const turn = await provider(settings.kind)(settings, system, [{ role: 'user', text }], [])
+/** One answer to one message, without the app's tools. With `web`, a model
+ * that can read the web (Claude Code) may search and read public pages. */
+export async function complete(settings: ModelSettings, system: string, text: string, web = false): Promise<string> {
+  const items: Item[] = [{ role: 'user', text }]
+  const turn = settings.kind === 'claude_code' ? await claudeCode(settings, system, items, [], web) : await provider(settings.kind)(settings, system, items, [])
   return turn.text
 }
 

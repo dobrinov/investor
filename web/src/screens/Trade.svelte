@@ -11,8 +11,6 @@
   import { country, date as formatDate, decimal, money, units as formatUnits, whole } from '../lib/format'
   import { i18n, t } from '../lib/i18n.svelte'
   import { app } from '../lib/state.svelte'
-  import { available } from '../lib/assistant.svelte'
-  import { cfo } from '../lib/cfo.svelte'
 
   const s = $derived(app.snapshot!)
   const base = $derived(s.settings.base_currency)
@@ -103,12 +101,6 @@
 
   let previewEl = $state<HTMLElement>()
   let plansEl = $state<{ startNew: () => void }>()
-  const cfoReady = available && !!cfo.settings
-  function askCfo(): void {
-    app.view = 'cfo'
-    window.scrollTo(0, 0)
-    void cfo.ask(t('invest.askCfoText'))
-  }
 
   const year = $derived(Number((form.date || today).slice(0, 4)))
   const pack = $derived(packs.find((p) => p.country === s.settings.tax_residency && p.year === year))
@@ -214,7 +206,6 @@
     <p class="muted">{t('invest.intro')}</p>
   </div>
   <button class="btn ghost" onclick={() => plansEl?.startNew()}>{t('invest.new')}</button>
-  {#if cfoReady}<button class="btn" onclick={askCfo}>{t('invest.askCfo')}</button>{/if}
 </header>
 
 {#if recorded}

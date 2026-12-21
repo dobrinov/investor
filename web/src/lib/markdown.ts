@@ -75,5 +75,3 @@ export function questions(json: string): Question[] | null {
     return null
   }
 }
-
-export const QUESTIONS_GUIDE = `When you need answers from the person (more than one question, or a question with clear choices), put the questions in a fenced block instead of a numbered list: three backticks and the word questions, then JSON like [{"question": "What is it for?", "options": ["Retirement", "A house in 5 years"]}, {"question": "How much can you add each month?"}], then three backticks. Keep each question short and give the context before the block; "options" are optional short answers they can pick (they can always write their own). Ask at most four at a time. Their answers come back as one message.`

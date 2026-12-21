@@ -13,22 +13,17 @@
   import Projections from './Projections.svelte'
   import Settings from './Settings.svelte'
   import Trade from './Trade.svelte'
-  import Cfo from './Cfo.svelte'
-  import { cfo } from '../lib/cfo.svelte'
+  import Positioning from './Positioning.svelte'
+  import Mosaic from './Mosaic.svelte'
   import Tax from './Tax.svelte'
   import { noticed } from '../lib/noticed'
 
   const IDLE_LOCK_MS = 15 * 60 * 1000
 
-  // When a file opens, the CFO (if set up in the desktop app) checks with the
-  // person that the books are up to date, asking and offering to record.
-  $effect(() => {
-    if (app.book && desktop && cfo.checkIn(t('cfo.checkInAsk'))) app.view = 'cfo'
-  })
-
   const nav: { view: View; label: () => string; icon: string; bottom?: boolean }[] = [
     { view: 'overview', label: () => t('nav.overview'), icon: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z' },
-    { view: 'cfo', label: () => t('nav.cfo'), icon: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16' },
+    { view: 'positioning', label: () => t('nav.positioning'), icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM15.5 8.5l-2 5-5 2 2-5z' },
+    { view: 'mosaic', label: () => t('nav.mosaic'), icon: 'M3 3h10v10H3zM15 3h6v6h-6zM15 11h6v10h-6zM3 15h10v6H3z' },
     { view: 'trade', label: () => t('nav.trade'), icon: 'M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4' },
     { view: 'ledger', label: () => t('nav.ledger'), icon: 'M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4zM8 9h8M8 13h8' },
     { view: 'import', label: () => t('nav.import'), icon: 'M12 3v12M7 10l5 5 5-5M4 19h16' },
@@ -46,7 +41,7 @@
     { view: 'goals', label: () => t('tab.goals') },
     { view: 'projections', label: () => t('tab.projections') },
   ]
-  // The sidebar counts what needs the person, next to the CFO who can help.
+  // The sidebar counts what needs the person, next to the overview that lists it.
   const attention = $derived(app.snapshot ? noticed(app.snapshot).length : 0)
   const icon = (view: View) => nav.find((n) => n.view === view)!.icon
   const inMore = $derived(!tabs.some((tab) => tab.view === app.view))
@@ -75,15 +70,8 @@
 
   function lock(): void {
     if (app.changes > 0 && !app.example && !confirm(t('shell.lockUnsaved'))) return
-    cfo.reset()
     app.lock()
   }
-
-  // A briefing belongs to the file it was made from.
-  $effect(() => {
-    void app.book
-    cfo.reset()
-  })
 
   // Lock after a quiet spell; unsaved work stays encrypted in this browser.
   $effect(() => {
@@ -154,7 +142,7 @@
         <button class="nav" class:on={app.view === item.view} aria-current={app.view === item.view ? 'page' : undefined} onclick={() => (app.view = item.view)}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d={item.icon} /></svg>
           {item.label()}
-          {#if item.view === 'cfo' && attention > 0}<span class="badge num" title={t('shell.attention', { count: attention })}>{attention}</span>{/if}
+          {#if item.view === 'overview' && attention > 0}<span class="badge num" title={t('shell.attention', { count: attention })}>{attention}</span>{/if}
         </button>
       {/each}
     </nav>
@@ -198,8 +186,10 @@
     {#if saveError}<p class="save-error phone-only" role="alert">{saveError}</p>{/if}
     {#if app.view === 'overview'}
       <Overview />
-    {:else if app.view === 'cfo'}
-      <Cfo />
+    {:else if app.view === 'positioning'}
+      <Positioning />
+    {:else if app.view === 'mosaic'}
+      <Mosaic />
     {:else if app.view === 'trade'}
       <Trade />
     {:else if app.view === 'goals'}

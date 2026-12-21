@@ -25,6 +25,7 @@ use crate::bank::BankAccount;
 use crate::debt::Debt;
 use crate::ledger::Ledger;
 use crate::plan::Plan;
+use crate::positioning::Positioning;
 use crate::prices::PriceBook;
 use crate::private::PrivateHolding;
 use crate::{Currency, Error, Result};
@@ -51,6 +52,8 @@ pub struct Vault {
     pub banks: Vec<BankAccount>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub debts: Vec<Debt>,
+    #[serde(default, skip_serializing_if = "Positioning::is_empty")]
+    pub positioning: Positioning,
 }
 
 /// Preferences that travel with the file.
@@ -66,7 +69,7 @@ pub struct Settings {
 impl Vault {
     pub fn new(settings: Settings) -> Self {
         let ledger = Ledger::new(settings.base_currency.clone());
-        Self { settings, ledger, plan: Plan::default(), prices: PriceBook::default(), private: Vec::new(), banks: Vec::new(), debts: Vec::new() }
+        Self { settings, ledger, plan: Plan::default(), prices: PriceBook::default(), private: Vec::new(), banks: Vec::new(), debts: Vec::new(), positioning: Positioning::default() }
     }
 }
 

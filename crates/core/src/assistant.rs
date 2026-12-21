@@ -14,6 +14,7 @@ use crate::investments;
 use crate::jurisdiction::JurisdictionPack;
 use crate::metal::{self, Metal, MetalInput, MetalPrice};
 use crate::plan::{self, Goal, Market, Plan, Profile, to_f64};
+use crate::positioning;
 use crate::prices::{self, FxQuote, Quote, QuoteSource};
 use crate::private::{self, Estimate, PayoutInput, PrivateInput};
 use crate::reports;
@@ -45,12 +46,15 @@ stay reconciled. Never guess a price or a rate: take it from the person's broker
 you have just read, recorded with update_prices and the page's address (say when a figure came only from a search summary). \
 To plan an investment, preview \
 its trades and save the plan with save_investment; record each trade the person places with record_trade and the plan's \
-investment and step, so it is ticked off. To explain an entry or an \
+investment and step, so it is ticked off. For where the money sits against economic conditions and which way to lean, use positioning; refresh its reading with \
+set_market_reading from public sources only. To explain an entry or an \
 account, look it up with journal (by id, account, words or dates) and accounts; correct how an entry is filed with \
 reclassify_entry once the person agrees. You are not a \
 licensed adviser: explain trade-offs instead of giving orders, and answer in the person's language.";
 
-const WRITES: [&str; 22] = [
+const WRITES: [&str; 24] = [
+    "set_market_reading",
+    "set_holding_kind",
     "record_trade",
     "update_prices",
     "reclassify_entry",
@@ -148,6 +152,10 @@ pub fn tools(writes: bool) -> Value {
                 "limit": { "type": "integer", "description": "Default 30" }
             }), &[]) }),
         json!({ "name": "investments", "description": "The person's investment plans (the app's Plan an investment screen): each with its name, why, whether it is done, and its trades in order, each ticked off once placed (with the journal entry that records it), plus the latest known price of each symbol.", "input_schema": schema(json!({}), &[]) }),
+        json!({ "name": "positioning", "description": "Where the person's money sits against economic conditions (the app's Positioning screen): today's reading of six forces (growth, inflation, real_rates, stress, dollar, printing; -2 to +2) with its date and whether it is out of date, each holding's kind and fit, the mix's fit in eight kinds of conditions, its weakest spot, and up to two moves (sell part of one holding, buy a kind) with the fit before and after. Rules of thumb, not advice.", "input_schema": schema(json!({
+                "regime": { "type": "string", "enum": ["now", "goldilocks", "boom", "stagflation", "recession", "rate_shock", "easy_money", "panic", "debt_printing"], "description": "Conditions to use instead of today's reading. Default now" },
+                "share": { "type": "number", "description": "Percent of the money each move shifts. Default 5" }
+            }), &[]) }),
         json!({ "name": "accounts", "description": "The chart of accounts with each account's balance (the trial balance): base-currency balance, amounts per currency and units, plus which bank each Assets:Cash account belongs to. Debits and credits add up to zero.", "input_schema": schema(json!({}), &[]) }),
     ];
     if writes {
@@ -187,6 +195,13 @@ pub fn tools(writes: bool) -> Value {
                     "checked": { "type": "boolean" }
                 }), &["side", "broker", "symbol"]) }
             }), &[]) }),
+            json!({ "name": "set_market_reading", "description": "Saves today's reading of economic conditions for the Positioning screen: a level from -2 to +2 for each of the six forces (growth: slower to faster; inflation: falling to rising; real_rates: falling to rising; stress: calm to panic; dollar: weaker to stronger; printing: none to heavy money printing to fund government debt), with a note per force saying why and the page it was read on. Read the conditions from public sources only; never put the person's holdings or amounts in a search.", "input_schema": schema(json!({
+                "levels": schema(json!({ "growth": { "type": "number" }, "inflation": { "type": "number" }, "real_rates": { "type": "number" }, "stress": { "type": "number" }, "dollar": { "type": "number" }, "printing": { "type": "number" } }), &["growth", "inflation", "real_rates", "stress", "dollar", "printing"]),
+                "notes": { "type": "array", "items": schema(json!({ "force": { "type": "string" }, "why": { "type": "string" }, "source": { "type": "string", "description": "the page's address" } }), &["force", "why"]) },
+                "by": { "type": "string", "enum": ["claude", "hand"], "description": "Default hand" },
+                "date": date
+            }), &["levels"]) }),
+            json!({ "name": "set_holding_kind", "description": "Sets what a holding counts as on the Positioning screen (e.g. world_stocks, gov_bonds, gold), correcting the app's guess; leave kind out to go back to the guess. Kinds are listed by positioning.", "input_schema": schema(json!({ "symbol": { "type": "string" }, "kind": { "type": "string" } }), &["symbol"]) }),
             json!({ "name": "remove_investment", "description": "Deletes an investment plan. Its recorded trades stay in the books.", "input_schema": schema(json!({ "id": { "type": "string" } }), &["id"]) }),
             json!({ "name": "update_prices", "description": "Updates the prices of holdings and exchange rates in one change, each read from a public page: give the page's address as `source` and the date the figure is for (a closing price's day, not today, when the market has not closed). Use the listing in the currency the person holds it in (e.g. a fund on Xetra in EUR). For a rate give `rate` (base currency for one unit of `currency`) or `per_base` (units of `currency` for one unit of the base currency, as the ECB quotes it).", "input_schema": schema(json!({
                 "prices": { "type": "array", "items": schema(json!({ "symbol": { "type": "string" }, "price": { "type": "string" }, "currency": { "type": "string" }, "date": date, "source": { "type": "string", "description": "the page's address" } }), &["symbol", "price", "currency", "date", "source"]) },
@@ -235,6 +250,13 @@ pub fn call(v: &mut Vault, name: &str, args: &Value, env: &Env) -> Result<Value>
         "investments" => Ok(investments(v)),
         "save_investment" => save_investment(v, args, env),
         "remove_investment" => remove_investment(v, args),
+        "positioning" => positioning::analyse(v, text(args, "regime"), None, args.get("share").and_then(Value::as_f64).filter(|x| *x > 0.0 && *x <= 50.0).unwrap_or(5.0), env.today),
+        "set_market_reading" => set_market_reading(v, args, env),
+        "set_holding_kind" => {
+            let symbol = required(args, "symbol")?;
+            positioning::set_kind(v, symbol, text(args, "kind"))?;
+            Ok(json!({ "symbol": symbol, "kind": text(args, "kind") }))
+        }
         "record_trade" => record_trade(v, args, env),
         "move_money" => move_money(v, args, env),
         "add_bank_account" => add_bank_account(v, args, env),
@@ -555,6 +577,30 @@ fn save_investment(v: &mut Vault, args: &Value, env: &Env) -> Result<Value> {
     let plan = investments::tidy(plan, &entries)?;
     investments::save(&mut v.plan.investments, plan.clone());
     Ok(json!({ "saved": plan }))
+}
+
+fn set_market_reading(v: &mut Vault, args: &Value, env: &Env) -> Result<Value> {
+    let given = args.get("levels").ok_or_else(|| bad("levels is required"))?;
+    let mut levels = std::collections::BTreeMap::new();
+    for f in positioning::FORCES {
+        let level = decimal(given, f)?.ok_or_else(|| bad(format!("levels.{f} is required")))?;
+        levels.insert(f.to_owned(), level.round_dp(1));
+    }
+    let notes = args
+        .get("notes")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|n| Some(positioning::Note { force: text(n, "force")?.to_owned(), why: text(n, "why")?.to_owned(), source: text(n, "source").unwrap_or_default().to_owned() }))
+                .filter(|n| positioning::FORCES.contains(&n.force.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let by = if text(args, "by") == Some("claude") { "claude" } else { "hand" };
+    let reading = positioning::Reading { date: date(args, env)?, levels, notes, by: by.into() };
+    positioning::set_reading(v, reading.clone())?;
+    Ok(json!({ "saved": reading }))
 }
 
 fn remove_investment(v: &mut Vault, args: &Value) -> Result<Value> {
@@ -1226,16 +1272,49 @@ mod tests {
     fn every_tool_is_listed_and_reads_are_separate() {
         let all = tools(true);
         let names: Vec<&str> = all.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 33);
+        assert_eq!(names.len(), 36);
         assert!(WRITES.iter().all(|w| names.contains(w)));
-        assert_eq!(tools(false).as_array().unwrap().len(), 11);
+        assert_eq!(tools(false).as_array().unwrap().len(), 12);
+    }
+
+    #[test]
+    fn positioning_reads_conditions_and_suggests_moves() {
+        let mut v = example();
+        let out = call(&mut v, "positioning", &json!({}), &env("p")).unwrap();
+        assert!(out["reading"].is_null());
+        assert!(out["total"].as_f64().unwrap() > 0.0);
+        assert!(out["holdings"].as_array().unwrap().iter().any(|h| h["symbol"] == "VWCE" && h["kind"] == "world_stocks"));
+        let levels = json!({ "growth": 0.2, "inflation": 0.6, "real_rates": 0.3, "stress": 0.2, "dollar": -0.5, "printing": 0.8 });
+        call(&mut v, "set_market_reading", &json!({ "levels": levels, "by": "claude", "date": "2026-09-01", "notes": [{ "force": "growth", "why": "PMIs near 50", "source": "https://example.org" }, { "force": "nonsense", "why": "x" }] }), &env("w")).unwrap();
+        let reading = v.positioning.reading.clone().unwrap();
+        assert_eq!(reading.by, "claude");
+        assert_eq!(reading.notes.len(), 1);
+        let out = call(&mut v, "positioning", &json!({}), &env("p")).unwrap();
+        assert_eq!(out["reading"]["age_days"], 54);
+        assert_eq!(out["reading"]["stale"], true);
+        assert_eq!(out["levels"][1], 0.6);
+        // In a stagflation the mix of stocks leans towards something that fits it better.
+        let out = call(&mut v, "positioning", &json!({ "regime": "stagflation" }), &env("p")).unwrap();
+        let moves = out["moves"].as_array().unwrap();
+        assert!(!moves.is_empty());
+        for m in moves {
+            assert!(m["fit_now"]["after"].as_f64() > m["fit_now"]["before"].as_f64() || m["fit_weakest"]["after"].as_f64() > m["fit_weakest"]["before"].as_f64());
+            assert!(m["amount"].as_f64().unwrap() > 0.0);
+        }
+        assert!(call(&mut v, "set_market_reading", &json!({ "levels": { "growth": 3, "inflation": 0, "real_rates": 0, "stress": 0, "dollar": 0, "printing": 0 } }), &env("w")).is_err());
+        assert!(call(&mut v, "set_holding_kind", &json!({ "symbol": "VWCE", "kind": "rocket" }), &env("w")).is_err());
+        call(&mut v, "set_holding_kind", &json!({ "symbol": "VWCE", "kind": "us_stocks" }), &env("w")).unwrap();
+        let out = call(&mut v, "positioning", &json!({}), &env("p")).unwrap();
+        assert!(out["holdings"].as_array().unwrap().iter().any(|h| h["symbol"] == "VWCE" && h["kind"] == "us_stocks" && h["guessed"] == false));
+        call(&mut v, "set_holding_kind", &json!({ "symbol": "VWCE" }), &env("w")).unwrap();
+        assert!(v.positioning.kinds.is_empty());
     }
 
     #[test]
     fn reads_leave_the_book_alone() {
         let mut v = example();
         let before = v.clone();
-        for name in ["portfolio", "plan", "goals", "journal"] {
+        for name in ["portfolio", "plan", "goals", "journal", "positioning"] {
             call(&mut v, name, &json!({}), &env("r")).unwrap();
         }
         call(&mut v, "preview_trade", &json!({ "side": "buy", "broker": "IBKR", "symbol": "VWCE", "units": "2" }), &env("r")).unwrap();

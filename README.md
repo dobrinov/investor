@@ -63,12 +63,24 @@ your own key. Reads run at once; every change shows an approval card and
 then counts as an unsaved change. On the website the button explains that
 the assistant needs the desktop app.
 
-**Your CFO**, also in the desktop app, reads your whole financial picture
-(worked out by the app: net worth with debts, cash against the emergency
-fund, saving against the plan, concentration, costs, tax so far, goals and
-the signals worth acting on) and gives you a short briefing of what to do
-first, then answers follow-up questions. It uses a model on your computer
-by default; you can see exactly what it is sent.
+**Positioning** shows where your money sits against today's economic
+conditions: six forces (growth, inflation, real interest rates, market
+stress, the US dollar and money printing for debt), your mix's fit now and
+in eight kinds of conditions, its weakest spot, and up to two moves (sell
+part of one holding, buy what fits better) that you can add to an
+investment plan. The app works out every figure. With Claude Code set up in
+the assistant, **Update with Claude** reads today's conditions from public
+pages, each level with its source, and you accept it before it is saved;
+Claude is sent no holdings or amounts. Without it, set the levels by hand.
+The reading counts as out of date after 30 days.
+
+**Portfolio map** draws every holding as a tile the size of its value,
+grouped by what it is, coloured by gain, by fit today or by kind.
+
+**Update prices with Claude**, on the overview, looks up the latest prices
+of your holdings and exchange rates on public pages. It is sent only
+tickers, ISINs and currencies, and shows each price with its page before
+you accept.
 
 **From your own AI tool** (Claude Code, Cursor, VS Code or any other MCP
 client): in the desktop app, open the assistant, choose **Your AI tool** and

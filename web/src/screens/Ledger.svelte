@@ -3,8 +3,6 @@
   import { date, money, units } from '../lib/format'
   import { t } from '../lib/i18n.svelte'
   import { app } from '../lib/state.svelte'
-  import { available } from '../lib/assistant.svelte'
-  import { cfo } from '../lib/cfo.svelte'
 
   const s = $derived(app.snapshot!)
   const within = (name: string, prefix: string) => name === prefix || name.startsWith(`${prefix}:`)
@@ -67,13 +65,6 @@
   })
   const heldNow = $derived(history[0] ? [...history[0].held].filter(([, a]) => Math.abs(a) > 1e-9) : [])
 
-  // The CFO can explain an entry or an account and correct how it is filed.
-  const cfoReady = available && !!cfo.settings
-  function askCfo(question: string): void {
-    app.view = 'cfo'
-    window.scrollTo(0, 0)
-    void cfo.ask(question)
-  }
   function source(e: { source?: { file: string; line: number } | null }): string {
     if (!e.source) return ''
     if (e.source.file === 'manual') return t('ledger.manual')
@@ -113,7 +104,6 @@
           {#if i}<span class="muted">:</span>{/if}{#if i < parts.length - 1}<button class="crumb" onclick={() => open(parts.slice(0, i + 1).join(':'))}>{part}</button>{:else}{part}{/if}
         {/each}
       </h2>
-      {#if cfoReady}<button class="btn ghost" onclick={() => askCfo(t('ledger.askAccount', { account: account! }))}>{t('ledger.askCfo')}</button>{/if}
     </div>
     <p class="muted">
       {t('ledger.historyCount', { count: history.length })}
@@ -222,7 +212,6 @@
             {#if e.source}{source(e)}{/if}{#if e.source && e.venue} · {/if}{#if e.venue}{t('ledger.venue', { code: e.venue.code })}{/if}
           </p>
         {/if}
-        {#if cfoReady}<button class="btn" onclick={() => askCfo(t('ledger.askEntry', { id: e.id }))}>{t('ledger.askAboutEntry')}</button>{/if}
       </aside>
     {/if}
   </div>
@@ -409,9 +398,6 @@
   }
   .detail p {
     margin: 0;
-  }
-  .detail .btn {
-    align-self: flex-start;
   }
   .sub {
     display: block;

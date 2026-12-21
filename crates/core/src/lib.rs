@@ -19,6 +19,7 @@ pub mod lots;
 pub mod metal;
 mod money;
 pub mod plan;
+pub mod positioning;
 pub mod prices;
 pub mod private;
 pub mod reports;

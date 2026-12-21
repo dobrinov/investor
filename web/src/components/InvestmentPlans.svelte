@@ -3,8 +3,6 @@
   // Tick each trade off once placed (recording it ticks it off by itself),
   // mark the plan done when you finish, and change anything at any time.
   import type { Investment, PlannedTrade } from '../lib/core'
-  import { available } from '../lib/assistant.svelte'
-  import { cfo } from '../lib/cfo.svelte'
   import { date as formatDate, money, units as formatUnits } from '../lib/format'
   import { t } from '../lib/i18n.svelte'
   import { checkStep, removePlan, savePlan } from '../lib/investments'
@@ -18,7 +16,6 @@
   const plans = $derived(s.plan.investments ?? [])
   const current = $derived(plans.filter((p) => !p.done))
   const finished = $derived(plans.filter((p) => p.done))
-  const cfoReady = available && !!cfo.settings
 
   let editing = $state<string | null>(null)
   let draft = $state<Investment | null>(null)
@@ -68,11 +65,6 @@
     if (confirm(t('invest.deleteConfirm'))) void run(() => removePlan(p.id))
   }
 
-  function ask(text: string): void {
-    app.view = 'cfo'
-    window.scrollTo(0, 0)
-    void cfo.ask(text)
-  }
 
   function size(x: PlannedTrade): string {
     const parts = []
@@ -136,7 +128,6 @@
         </span>
       </div>
       <button class="btn ghost tight" onclick={() => edit(p)} disabled={editing !== null}>{t('invest.edit')}</button>
-      {#if cfoReady}<button class="btn ghost tight" onclick={() => ask(t('invest.askPlanText', { name: p.name }))}>{t('invest.askPlan')}</button>{/if}
     </div>
     {#if p.note}<p class="note">{p.note}</p>{/if}
     <div class="progress">
