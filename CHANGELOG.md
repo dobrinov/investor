@@ -3,6 +3,10 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.19.1 — 2026-12-22
+
+- The portfolio map leaves out cash and private stakes, whose value does not change with the markets, so the holdings that do move fill it. They are named with their amounts below the map, and shares are of what is shown.
+
 ## 0.19.0 — 2026-12-21
 
 - Positioning replaces Your CFO. It shows where your money sits against today's economic conditions (growth, inflation, real interest rates, market stress, the US dollar and money printing for debt): your mix's fit now and in eight kinds of conditions, its weakest spot, and up to two moves (sell part of one holding, buy what fits better) with the fit before and after. Add a move to your investment plans in one click; you still place every order at your broker. Each holding's kind is guessed from its name and you can correct it. The app works out every figure.

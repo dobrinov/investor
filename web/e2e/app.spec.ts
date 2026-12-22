@@ -335,6 +335,9 @@ test('the portfolio map shows every holding as a tile, coloured by gain, fit or 
   await expect(page.getByRole('heading', { name: 'Portfolio map', level: 1 })).toBeVisible()
   const tile = page.getByRole('button', { name: /^World stocks: VWCE/ })
   await expect(tile).toBeVisible()
+  // Cash and the private stake keep their value, so they are named below the map, not drawn.
+  await expect(page.getByRole('button', { name: /^Cash:/ })).toHaveCount(0)
+  await expect(page.getByText(/Not shown, as their value does not change with the markets: Cash .*Startup stake/)).toBeVisible()
   await page.getByRole('button', { name: 'Kind' }).click()
   await expect(page.getByText('Real assets')).toBeVisible()
   await tile.click()

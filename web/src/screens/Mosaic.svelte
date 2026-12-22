@@ -53,11 +53,17 @@
         fit: h.fit,
       })),
       ...a.unclassified.map((u) => ({ id: u.symbol, label: u.symbol, name: u.name, group: 'unsorted', value: u.value, gain: gainOf(u.symbol), fit: null })),
-      ...a.left_out.map((p, i) => ({ id: `private:${i}`, label: p.name, name: '', group: 'private', value: p.value, gain: null, fit: null })),
-    ].filter((x) => x.value > 0)
+    ].filter((x) => x.value > 0 && x.group !== 'cash')
+  })
+  // Cash and private stakes keep their value whatever the markets do, so
+  // they are named below the map instead of filling most of it.
+  const steady = $derived.by(() => {
+    if (!a) return []
+    const cash = a.holdings.filter((h) => h.kind === 'cash').reduce((sum, h) => sum + h.value, 0)
+    return [...(cash > 0 ? [{ name: t('pos.cash'), value: cash }] : []), ...a.left_out.filter((p) => p.value > 0)]
   })
   const total = $derived(tiles.reduce((sum, x) => sum + x.value, 0))
-  const groupName = (g: string) => (g === 'unsorted' ? t('map.unsorted') : g === 'private' ? t('map.private') : t(`pos.kind.${g}` as 'pos.kind.cash'))
+  const groupName = (g: string) => (g === 'unsorted' ? t('map.unsorted') : t(`pos.kind.${g}` as 'pos.kind.cash'))
 
   const GAP = 3
   const HEAD = 22
@@ -107,6 +113,7 @@
 {#if !tiles.length}
   <section class="card"><p class="muted">{t('map.empty')}</p></section>
 {:else}
+  {@const notShown = steady.map((x) => `${x.name} ${money(x.value, base)}`).join(' · ')}
   <section class="card map-card" aria-labelledby="map-title">
     <div class="row-head">
       <h2 id="map-title" class="sr-only">{t('nav.mosaic')}</h2>
@@ -158,6 +165,7 @@
         <span><i style="background: color-mix(in srgb, var(--gain) 60%, var(--surface))"></i>{mode === 'gain' ? t('map.profit') : t('map.helps')}</span>
       {/if}
     </div>
+    {#if steady.length}<p class="muted small">{t('map.notShown', { list: notShown })}</p>{/if}
     {#if pickedTile}
       <p class="picked" role="status"><strong>{pickedTile.label}</strong> {detail(pickedTile).slice(pickedTile.label.length)}</p>
     {/if}
