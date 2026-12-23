@@ -6,9 +6,9 @@
   // the app it sets up a model, then chats with the person's books as
   // context, asking before anything is written. It also lets the person's
   // own AI tool use the open file, and shows that tool's changes to approve.
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { bridge } from '../lib/bridge.svelte'
-  import { available, Conversation, DEFAULTS, findLocalModels, type Found, loadSettings, saveSettings, skills, type Bubble, type ModelKind, type ModelSettings, type Skill } from '../lib/assistant.svelte'
+  import { available, Conversation, DEFAULTS, findLocalModels, type Found, loadSettings, modelSetup, saveSettings, skills, type Bubble, type ModelKind, type ModelSettings, type Skill } from '../lib/assistant.svelte'
   import { t, translates } from '../lib/i18n.svelte'
 
   let open = $state(false)
@@ -55,6 +55,16 @@
     setup = false
     conversation = new Conversation(settings)
   }
+
+  // A screen that needs Claude Code opens the setup with it chosen.
+  let answered = modelSetup.wanted
+  $effect(() => {
+    if (modelSetup.wanted === answered) return
+    answered = modelSetup.wanted
+    untrack(() => choose('claude_code'))
+    mode = 'chat'
+    open = setup = true
+  })
 
   function forget(): void {
     saveSettings(null)

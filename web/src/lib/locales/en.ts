@@ -1272,6 +1272,7 @@ export const en = {
   'ol.thinking': "Claude is working. This can take a few minutes.",
   'ol.needTitle': "The outlook needs Claude Code",
   'ol.needsClaude': "Claude's part works in the desktop app with Claude Code chosen in the assistant's settings.",
+  'ol.setUp': "Set up Claude Code",
   'ol.simulateWithout': "Simulations by hand work without it.",
   'ol.emptyTitle': "Nothing to look at yet",
   'ol.empty': "Record what you own and its prices first. Then Claude can look at how to balance it.",

@@ -8,6 +8,7 @@ What changed in each release of Investor, newest first. Downloads are on
 - Money in bank accounts no longer counts in your mix on Positioning: not in Claude's outlook, simulations, conditions, suggested moves or Try changes. A large bank balance used to outweigh the holdings. It is named below the mix, and an outlook can add one idea for part of it. Cash waiting at a broker still counts.
 - Claude is told how large that money is compared with your holdings, in whole percent, so it can make that idea. As this is new on the list of what is sent, you are asked to agree once more.
 - Outlooks and simulations you already have are brought over to shares without bank money. Such an outlook shows as out of date: ask for a new one.
+- Ask for a new outlook from any tab on Positioning, with the button at the top. If Claude Code is not chosen yet, the Outlook tab opens its setup.
 - Try changes says what would come from your bank accounts before it asks for new money.
 
 ## 0.20.0 — 2026-12-23

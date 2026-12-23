@@ -7,8 +7,10 @@
   import OutlookTab from '../components/outlook/OutlookTab.svelte'
   import Simulations from '../components/outlook/Simulations.svelte'
   import TrackRecord from '../components/outlook/TrackRecord.svelte'
+  import { available } from '../lib/assistant.svelte'
+  import { canRead } from '../lib/claude'
   import { t } from '../lib/i18n.svelte'
-  import { loadOutlook, type Simulation } from '../lib/outlook.svelte'
+  import { loadOutlook, outlookAsking as asking, type Simulation } from '../lib/outlook.svelte'
   import { analyse } from '../lib/positioning'
   import { app } from '../lib/state.svelte'
 
@@ -23,6 +25,15 @@
   function go(to: (typeof TABS)[number]): void {
     start = null
     tab = to
+  }
+
+  // A new outlook can be asked for from every tab.
+  let again = $state(false)
+  const form = $derived(tab === 'outlook' && !asking.busy && (!s?.outlook || again || !canRead()))
+  const askable = $derived(available && !!s?.holdings.some((h) => h.symbol) && !form && !(tab === 'outlook' && asking.busy))
+  function ask(): void {
+    again = !asking.busy
+    go('outlook')
   }
 
   /** The suggested mix, ready to change. */
@@ -44,8 +55,13 @@
 </script>
 
 <header>
-  <h1>{t('nav.positioning')}</h1>
-  <p class="muted">{t('pos.subtitle')}</p>
+  <div class="top">
+    <div>
+      <h1>{t('nav.positioning')}</h1>
+      <p class="muted">{t('pos.subtitle')}</p>
+    </div>
+    {#if askable}<button class="btn" onclick={ask}>{asking.busy ? t(asking.step === 'read' ? 'ol.step1' : 'ol.step2') : s?.outlook ? t('ol.new') : t('ol.askNow')}</button>{/if}
+  </div>
   <div class="tabs" role="tablist" aria-label={t('nav.positioning')}>
     {#each TABS as id (id)}<button role="tab" id="pos-{id}" aria-selected={tab === id} aria-controls="pos-panel" onclick={() => go(id)}>{t(`ol.tab.${id}`)}</button>{/each}
   </div>
@@ -53,7 +69,7 @@
 
 <div class="panel" role="tabpanel" id="pos-panel" aria-labelledby="pos-{tab}">
   {#if s}
-    {#if tab === 'outlook'}<OutlookTab state={s} onsimulate={fromOutlook} />
+    {#if tab === 'outlook'}<OutlookTab state={s} bind:again onsimulate={fromOutlook} />
     {:else if tab === 'coming'}<Coming state={s} />
     {:else if tab === 'simulations'}<Simulations state={s} {kinds} {start} />
     {:else if tab === 'record'}<TrackRecord state={s} />
@@ -66,6 +82,16 @@
   h1 {
     font-size: 26px;
     margin: 0 0 4px;
+  }
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px 24px;
+  }
+  .top > div {
+    flex: 1 1 300px;
   }
   header p {
     margin: 0;

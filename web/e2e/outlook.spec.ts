@@ -194,6 +194,31 @@ test('a refused answer is tried once more, and stopping keeps the outlook', asyn
   await expect(page.getByRole('heading', { name: /^Hold most of it/ })).toBeVisible()
 })
 
+test('a new outlook can be asked for from any tab, and Claude Code set up from here', async ({ page }) => {
+  await desktop(page)
+  await page.goto('/app/#example/positioning')
+  await outlook(page)
+  for (const name of ["What's coming", 'Simulations', 'Track record', 'Conditions', 'Outlook']) {
+    await tab(page, name)
+    await expect(page.getByRole('button', { name: 'Ask for a new outlook' })).toBeVisible()
+  }
+  await tab(page, 'Conditions')
+  await page.getByRole('button', { name: 'Ask for a new outlook' }).click()
+  await page.getByRole('radio', { name: '3 years' }).check()
+  await page.getByRole('button', { name: 'Ask Claude', exact: true }).click()
+  await expect(page.getByText(/for money needed in 3 years/)).toBeVisible()
+  expect((await stand(page)).asked).toHaveLength(4)
+
+  // Without Claude Code the page leads to its setup, and follows it.
+  await page.getByRole('button', { name: 'Assistant' }).first().click()
+  await page.getByRole('button', { name: 'Model settings' }).click()
+  await page.getByRole('button', { name: 'Forget this model' }).click()
+  await page.getByRole('button', { name: 'Set up Claude Code' }).click()
+  await expect(page.getByRole('radio', { name: /^Claude Code/ })).toHaveAttribute('aria-checked', 'true')
+  await page.locator('#assistant').getByRole('button', { name: 'Start', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Ask for a new outlook' })).toBeVisible()
+})
+
 test('a question about a holding; a web lookup only after a yes', async ({ page }) => {
   await desktop(page)
   await page.goto('/app/#example/positioning')

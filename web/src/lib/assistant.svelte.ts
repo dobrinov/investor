@@ -31,7 +31,12 @@ export const DEFAULTS: Record<ModelKind, Omit<ModelSettings, 'kind'>> = {
 
 const STORE = 'assistant-model'
 
+/** `saved` changes with the settings, so screens follow; `wanted` asks the
+ * assistant to open with Claude Code chosen. */
+export const modelSetup = $state({ saved: 0, wanted: 0 })
+
 export function loadSettings(): ModelSettings | null {
+  void modelSetup.saved
   try {
     const saved = JSON.parse(recall(STORE) ?? 'null') as ModelSettings | null
     return saved?.kind && saved.model ? saved : null
@@ -42,6 +47,7 @@ export function loadSettings(): ModelSettings | null {
 
 export function saveSettings(settings: ModelSettings | null): void {
   remember(STORE, settings ? JSON.stringify(settings) : '')
+  modelSetup.saved++
 }
 
 // --- Talking to the model through the app ---------------------------------

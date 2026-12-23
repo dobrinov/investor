@@ -1,6 +1,7 @@
 <script lang="ts">
   // Asking for an outlook and showing the latest one.
   import { tick } from 'svelte'
+  import { available, modelSetup } from '../../lib/assistant.svelte'
   import { canRead } from '../../lib/claude'
   import { date } from '../../lib/format'
   import { t } from '../../lib/i18n.svelte'
@@ -9,11 +10,10 @@
   import Balance from './Balance.svelte'
   import Consent from './Consent.svelte'
 
-  let { state: s, onsimulate }: { state: OutlookState; onsimulate: () => void } = $props()
+  let { state: s, onsimulate, again = $bindable(false) }: { state: OutlookState; onsimulate: () => void; again?: boolean } = $props()
   const o = $derived(s.outlook)
   let picked = $state<number | null>(null)
   const years = $derived(picked ?? o?.horizon_years ?? 10)
-  let again = $state(false)
   let list = $state(false)
   const securities = $derived(s.holdings.some((h) => h.symbol))
 
@@ -41,6 +41,7 @@
   <section class="card">
     <h2>{t('ol.needTitle')}</h2>
     <p>{t('ol.needsClaude')} {t('ol.simulateWithout')}</p>
+    {#if available}<div><button class="btn" onclick={() => modelSetup.wanted++}>{t('ol.setUp')}</button></div>{/if}
   </section>
 {:else if !securities}
   <section class="card"><h2>{t('ol.emptyTitle')}</h2><p>{t('ol.empty')}</p></section>
@@ -76,7 +77,6 @@
   {#if o.stale}<div class="notice"><strong>{t('ol.staleTitle')}</strong> {t('ol.stale', { date: date(o.made) })}</div>{/if}
   {#if canRead() && !asking.busy}
     <div class="row">
-      <button class="btn" class:ghost={!o.stale} onclick={() => (again = true)}>{t('ol.new')}</button>
       <button class="btn ghost" aria-expanded={list} onclick={() => (list = !list)}>{t('ol.sent.show')}</button>
     </div>
   {/if}

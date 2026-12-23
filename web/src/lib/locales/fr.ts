@@ -1272,6 +1272,7 @@ export const fr: Record<Key, string> = {
   'ol.thinking': "Claude travaille. Cela peut prendre quelques minutes.",
   'ol.needTitle': "Les perspectives nécessitent Claude Code",
   'ol.needsClaude': "La partie de Claude fonctionne dans l’app de bureau, avec Claude Code choisi dans les réglages de l’assistant.",
+  'ol.setUp': "Configurer Claude Code",
   'ol.simulateWithout': "Les simulations à la main fonctionnent sans lui.",
   'ol.emptyTitle': "Rien à examiner pour l’instant",
   'ol.empty': "Enregistrez d’abord ce que vous détenez et les cours. Claude pourra ensuite examiner comment l’équilibrer.",

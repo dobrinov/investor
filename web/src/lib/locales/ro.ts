@@ -1272,6 +1272,7 @@ export const ro: Record<Key, string> = {
   'ol.thinking': "Claude lucrează. Poate dura câteva minute.",
   'ol.needTitle': "Perspectivele au nevoie de Claude Code",
   'ol.needsClaude': "Partea lui Claude funcționează în aplicația desktop, cu Claude Code ales în setările asistentului.",
+  'ol.setUp': "Configurează Claude Code",
   'ol.simulateWithout': "Simulările făcute manual merg și fără el.",
   'ol.emptyTitle': "Încă nu e nimic de analizat",
   'ol.empty': "Înregistrează mai întâi ce deții și prețurile. Apoi Claude poate analiza cum să le echilibrezi.",

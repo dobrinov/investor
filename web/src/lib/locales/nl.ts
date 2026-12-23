@@ -1272,6 +1272,7 @@ export const nl: Record<Key, string> = {
   'ol.thinking': "Claude is bezig. Dit kan een paar minuten duren.",
   'ol.needTitle': "Voor de vooruitblik is Claude Code nodig",
   'ol.needsClaude': "Het deel van Claude werkt in de desktop-app, met Claude Code gekozen in de instellingen van de assistent.",
+  'ol.setUp': "Claude Code instellen",
   'ol.simulateWithout': "Zelf simulaties maken werkt ook zonder.",
   'ol.emptyTitle': "Nog niets om te bekijken",
   'ol.empty': "Leg eerst vast wat je bezit en de koersen ervan. Daarna kan Claude bekijken hoe je het in balans brengt.",
