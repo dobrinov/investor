@@ -8,7 +8,10 @@ use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
+use std::collections::BTreeMap;
+
 use crate::bank::{self, BalanceInput, NewAccount};
+use crate::changes;
 use crate::debt;
 use crate::investments;
 use crate::jurisdiction::JurisdictionPack;
@@ -154,7 +157,11 @@ pub fn tools(writes: bool) -> Value {
         json!({ "name": "investments", "description": "The person's investment plans (the app's Plan an investment screen): each with its name, why, whether it is done, and its trades in order, each ticked off once placed (with the journal entry that records it), plus the latest known price of each symbol.", "input_schema": schema(json!({}), &[]) }),
         json!({ "name": "positioning", "description": "Where the person's money sits against economic conditions (the app's Positioning screen): today's reading of six forces (growth, inflation, real_rates, stress, dollar, printing; -2 to +2) with its date and whether it is out of date, each holding's kind and fit, the mix's fit in eight kinds of conditions, its weakest spot, and up to two moves (sell part of one holding, buy a kind) with the fit before and after. Rules of thumb, not advice.", "input_schema": schema(json!({
                 "regime": { "type": "string", "enum": ["now", "goldilocks", "boom", "stagflation", "recession", "rate_shock", "easy_money", "panic", "debt_printing"], "description": "Conditions to use instead of today's reading. Default now" },
-                "share": { "type": "number", "description": "Percent of the money each move shifts. Default 5" }
+                "share": { "type": "number", "description": "Percent of the money each move shifts. Default 5" },
+                "changes": { "type": "object", "description": "Try changes to the positions without recording anything: for each symbol held, how much more (positive) or less (negative) of it in the base currency, e.g. {\"VWCE\": -2000}. The answer's `tried` has the mix after them; purchases are paid from sales, then cash, then new money.", "additionalProperties": { "type": "number" } }
+            }), &[]) }),
+        json!({ "name": "price_changes", "description": "How much each holding's price moved over a period, from the prices kept in the file: the change in its own currency, the currency's own part, and the effect on what is held now, largest first, with the dates of the two prices compared; plus holdings it cannot say it for. Use it before explaining why something moved. The reasons are not in the file: find them in public sources, name the page, and say when none is clear; never put the person's holdings or amounts in a search.", "input_schema": schema(json!({
+                "days": { "type": "integer", "description": "How far back, 1 to 3650. Default 30" }
             }), &[]) }),
         json!({ "name": "accounts", "description": "The chart of accounts with each account's balance (the trial balance): base-currency balance, amounts per currency and units, plus which bank each Assets:Cash account belongs to. Debits and credits add up to zero.", "input_schema": schema(json!({}), &[]) }),
     ];
@@ -250,7 +257,8 @@ pub fn call(v: &mut Vault, name: &str, args: &Value, env: &Env) -> Result<Value>
         "investments" => Ok(investments(v)),
         "save_investment" => save_investment(v, args, env),
         "remove_investment" => remove_investment(v, args),
-        "positioning" => positioning::analyse(v, text(args, "regime"), None, args.get("share").and_then(Value::as_f64).filter(|x| *x > 0.0 && *x <= 50.0).unwrap_or(5.0), env.today),
+        "positioning" => positioning::analyse(v, text(args, "regime"), None, args.get("share").and_then(Value::as_f64).filter(|x| *x > 0.0 && *x <= 50.0).unwrap_or(5.0), &tried_changes(args)?, env.today),
+        "price_changes" => Ok(changes::changes(v, args.get("days").and_then(Value::as_i64).unwrap_or(30).clamp(1, 3650), env.today)),
         "set_market_reading" => set_market_reading(v, args, env),
         "set_holding_kind" => {
             let symbol = required(args, "symbol")?;
@@ -577,6 +585,19 @@ fn save_investment(v: &mut Vault, args: &Value, env: &Env) -> Result<Value> {
     let plan = investments::tidy(plan, &entries)?;
     investments::save(&mut v.plan.investments, plan.clone());
     Ok(json!({ "saved": plan }))
+}
+
+/// The amounts to try more or less of, by symbol.
+fn tried_changes(args: &Value) -> Result<BTreeMap<String, f64>> {
+    let Some(given) = args.get("changes").filter(|c| !c.is_null()) else { return Ok(BTreeMap::new()) };
+    let given = given.as_object().ok_or_else(|| bad("changes must be an object of amounts by symbol"))?;
+    given
+        .iter()
+        .map(|(symbol, amount)| match amount.as_f64() {
+            Some(a) if a.is_finite() => Ok((symbol.clone(), a)),
+            _ => Err(bad(format!("the change to {symbol} must be a number"))),
+        })
+        .collect()
 }
 
 fn set_market_reading(v: &mut Vault, args: &Value, env: &Env) -> Result<Value> {
@@ -1272,9 +1293,9 @@ mod tests {
     fn every_tool_is_listed_and_reads_are_separate() {
         let all = tools(true);
         let names: Vec<&str> = all.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 36);
+        assert_eq!(names.len(), 37);
         assert!(WRITES.iter().all(|w| names.contains(w)));
-        assert_eq!(tools(false).as_array().unwrap().len(), 12);
+        assert_eq!(tools(false).as_array().unwrap().len(), 13);
     }
 
     #[test]
@@ -1314,7 +1335,7 @@ mod tests {
     fn reads_leave_the_book_alone() {
         let mut v = example();
         let before = v.clone();
-        for name in ["portfolio", "plan", "goals", "journal", "positioning"] {
+        for name in ["portfolio", "plan", "goals", "journal", "positioning", "price_changes"] {
             call(&mut v, name, &json!({}), &env("r")).unwrap();
         }
         call(&mut v, "preview_trade", &json!({ "side": "buy", "broker": "IBKR", "symbol": "VWCE", "units": "2" }), &env("r")).unwrap();

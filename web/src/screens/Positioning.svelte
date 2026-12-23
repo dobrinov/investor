@@ -4,11 +4,12 @@
   // The core does every figure; Claude only reads today's conditions from
   // public pages, and the person accepts the reading before it is saved.
   import ExternalLink from '../components/ExternalLink.svelte'
+  import PriceChanges from '../components/PriceChanges.svelte'
   import { canRead, FORCES, readMarkets, type Force, type MarketReading } from '../lib/claude'
   import { date, money } from '../lib/format'
-  import { t } from '../lib/i18n.svelte'
+  import { i18n, t } from '../lib/i18n.svelte'
   import { savePlan } from '../lib/investments'
-  import { analyse, fitWord, REGIME_IDS, type Move } from '../lib/positioning'
+  import { analyse, byFamily, familyOf, fitWord, REGIME_IDS, type Move, type PositionedHolding } from '../lib/positioning'
   import { app } from '../lib/state.svelte'
 
   let regime = $state('now')
@@ -20,10 +21,40 @@
   })
   const reading = $derived(a?.reading ?? null)
 
+  // --- The mix by type, and trying changes to it ---
+  const groups = $derived(
+    byFamily(a?.holdings ?? [], (h) => familyOf(h.kind)).map((g) => ({
+      ...g,
+      value: g.items.reduce((sum, h) => sum + h.value, 0),
+      share: g.items.reduce((sum, h) => sum + h.share, 0),
+    })),
+  )
+  const family = (symbol: string) => familyOf(a?.holdings.find((h) => h.symbol === symbol)?.kind ?? '')
+  let trying = $state(false)
+  let tries = $state<Record<string, number>>({})
+  const changed = $derived(Object.fromEntries((a?.holdings ?? []).filter((h) => h.symbol && tries[h.symbol]).map((h) => [h.symbol, tries[h.symbol]])))
+  const tried = $derived.by(() => {
+    void app.snapshot
+    return trying && Object.keys(changed).length ? (analyse(regime, share, changed)?.tried ?? null) : null
+  })
+  const after = $derived(new Map(tried?.holdings.map((h) => [h.symbol, h]) ?? []))
+  const shareAfter = (items: PositionedHolding[]) => items.reduce((sum, h) => sum + (after.get(h.symbol)?.share ?? 0), 0)
+  const fitAfter = (id: string) => tried?.regimes.find((r) => r.id === id)?.fit
+  /** More (or less) of a holding; never less than none of it. */
+  function change(h: PositionedHolding, amount: number): void {
+    tries[h.symbol] = Number.isFinite(amount) ? Math.max(-h.value, Math.round(amount * 100) / 100) : 0
+  }
+  function stopTrying(): void {
+    trying = false
+    tries = {}
+  }
+
   const kindName = (k: string) => t(`pos.kind.${k}` as 'pos.kind.cash')
   const regimeName = (id: string) => (id === 'now' ? t('pos.now') : t(`pos.regime.${id}` as 'pos.regime.goldilocks'))
   const word = (v: number) => t(`pos.fit.${fitWord(v)}` as 'pos.fit.good')
   const signed = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`
+  /** A share to one decimal, so a small change still shows. */
+  const part = (v: number) => `${new Intl.NumberFormat(i18n.lang, { maximumFractionDigits: 1 }).format(v)}%`
   const tone = (v: number) => (v > 1 ? 'good' : v < -1 ? 'bad' : 'flat')
   const capital = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1)
   function level(v: number, f: Force): string {
@@ -242,28 +273,61 @@
           <h2 id="mix-title">{t('pos.mix')}</h2>
           <span class="muted num small">{money(a.total, base)}</span>
         </div>
+        <div class="actions">
+          {#if trying}
+            <button class="btn ghost" onclick={() => (tries = {})} disabled={!tried}>{t('pos.try.reset')}</button>
+            <button class="btn ghost" onclick={stopTrying}>{t('pos.try.stop')}</button>
+          {:else if a.holdings.some((h) => h.symbol)}
+            <button class="btn ghost" onclick={() => (trying = true)}>{t('pos.try.start')}</button>
+          {/if}
+        </div>
+        {#if trying}<p class="muted small">{t('pos.try.hint')}</p>{/if}
         <p class="fit"><span class="big {tone(a.fit)}">{word(a.fit)}</span> <span class="muted">{t('pos.fitFor', { regime: regimeName(regime) })} · <span class="num">{signed(a.fit)}</span></span></p>
+        {#if tried}
+          <p class="after" role="status">
+            <strong>{t('pos.try.after')}:</strong> <span class={tone(tried.fit)}>{word(tried.fit)}</span>
+            <span class="num">{signed(a.fit)} → <strong class={tried.fit > a.fit ? 'good' : tried.fit < a.fit ? 'bad' : 'flat'}>{signed(tried.fit)}</strong></span>
+            {#if tried.from_cash > 0}<span class="muted small">{t('pos.try.fromCash', { amount: money(tried.from_cash, base) })}</span>{:else if tried.from_cash < 0}<span class="muted small">{t('pos.try.toCash', { amount: money(-tried.from_cash, base) })}</span>{/if}
+            {#if tried.new_money > 0}<span class="small warn-text">{t('pos.try.newMoney', { amount: money(tried.new_money, base) })}</span>{/if}
+          </p>
+        {/if}
         <div class="table-wrap">
-          <table class="holdings">
-            <thead><tr><th>{t('pos.holding')}</th><th>{t('pos.countsAs')}</th><th class="right">{t('pos.share')}</th><th class="bar-col">{t('pos.hurtsHelps')}</th></tr></thead>
+          <table class="holdings" class:trying>
+            <thead><tr><th>{t('pos.holding')}</th><th>{trying ? t('pos.try.change') : t('pos.countsAs')}</th><th class="right">{t('pos.share')}</th>{#if !trying}<th class="bar-col">{t('pos.hurtsHelps')}</th>{/if}</tr></thead>
+            {#each groups as g (g.family)}
             <tbody>
-              {#each a.holdings as h (h.symbol || 'cash')}
+              <tr class="group">
+                <th scope="row">{t(`map.family.${g.family}`)}</th>
+                <td class="num">{money(g.value, base)}</td>
+                <td class="right num">{#if tried}{part(g.share)} <span class="to">→ {part(shareAfter(g.items))}</span>{:else}{Math.round(g.share)}%{/if}</td>
+                {#if !trying}<td></td>{/if}
+              </tr>
+              {#each g.items as h (h.symbol || 'cash')}
+                {@const d = trying ? (changed[h.symbol] ?? 0) : 0}
                 {@const w = Math.min(50, (Math.abs(h.fit) / 4.5) * 50)}
-                <tr>
+                <tr class:up={d > 0} class:down={d < 0}>
                   <td class="who">{#if h.kind === 'cash' && !h.symbol}<strong>{t('pos.cash')}</strong>{:else}<strong>{h.symbol}</strong>{#if h.name}<span class="muted small name" title={h.name}>{h.name}</span>{/if}{/if}</td>
                   <td>
-                    {#if h.kind === 'cash' && !h.symbol}{kindName('cash')}{:else}
+                    {#if trying && h.symbol}
+                      <span class="try">
+                        <button class="step" aria-label={t('pos.try.less', { symbol: h.symbol })} disabled={d <= -h.value} onclick={() => change(h, d - a.step)}>−</button>
+                        <input class="input num" type="number" step={a.step} min={-h.value} aria-label={t('pos.try.amount', { symbol: h.symbol, currency: base })} value={d} onchange={(e) => { const el = e.target as HTMLInputElement; change(h, el.valueAsNumber); el.value = String(tries[h.symbol]) }} />
+                        <button class="step" aria-label={t('pos.try.more', { symbol: h.symbol })} onclick={() => change(h, d + a.step)}>+</button>
+                      </span>
+                      {#if d}<span class="delta small">{d > 0 ? '▲' : '▼'} {t(d > 0 ? 'pos.try.up' : 'pos.try.down', { amount: money(Math.abs(d), base) })}</span>{/if}
+                    {:else if h.kind === 'cash' && !h.symbol}{kindName('cash')}{:else}
                       <select class="kind" aria-label={t('pos.countsAsFor', { symbol: h.symbol })} value={h.kind} onchange={(e) => setKind(h.symbol, (e.target as HTMLSelectElement).value)}>
                         {#each a.kinds as k (k)}<option value={k}>{kindName(k)}</option>{/each}
                       </select>
                       {#if h.guessed}<span class="muted small">{t('pos.guessed')}</span>{/if}
                     {/if}
                   </td>
-                  <td class="right num">{Math.round(h.share)}%</td>
-                  <td class="bar-col"><span class="track"><span class="fill {h.fit >= 0 ? 'up' : 'down'}" style="left: {h.fit >= 0 ? 50 : 50 - w}%; width: {w}%"></span></span><span class="word {tone(h.fit)}">{word(h.fit)}</span></td>
+                  <td class="right num">{#if tried}{part(h.share)} <span class="to">→ <strong>{part(after.get(h.symbol)?.share ?? 0)}</strong></span>{:else}{Math.round(h.share)}%{/if}</td>
+                  {#if !trying}<td class="bar-col"><span class="track"><span class="fill {h.fit >= 0 ? 'up' : 'down'}" style="left: {h.fit >= 0 ? 50 : 50 - w}%; width: {w}%"></span></span><span class="word {tone(h.fit)}">{word(h.fit)}</span></td>{/if}
                 </tr>
               {/each}
             </tbody>
+            {/each}
           </table>
         </div>
         {#if a.unclassified.length}
@@ -284,6 +348,8 @@
       </section>
     </div>
 
+    <PriceChanges {family} />
+
     <section class="card" aria-labelledby="heat-title">
       <div class="row-head">
         <h2 id="heat-title">{t('pos.ifChange')}</h2>
@@ -294,10 +360,11 @@
           <button class="cell {tone(r.fit)}" class:on={regime === r.id} aria-pressed={regime === r.id} onclick={() => (regime = r.id)}>
             <span class="small">{regimeName(r.id)}</span>
             <strong>{word(r.fit)}</strong>
+            {#if tried}<span class="small num">{signed(r.fit)} → {signed(fitAfter(r.id) ?? r.fit)}</span>{/if}
           </button>
         {/each}
       </div>
-      <p class="muted small">{t('pos.weakest', { regime: regimeName(a.weakest) })}</p>
+      <p class="muted small">{t('pos.weakest', { regime: regimeName(a.weakest) })}{#if tried && tried.weakest !== a.weakest} {t('pos.try.after')}: {regimeName(tried.weakest)}.{/if}</p>
     </section>
 
     <section aria-labelledby="moves-title" class="moves-section">
@@ -616,6 +683,77 @@
   .holdings td {
     padding-left: 6px;
     padding-right: 6px;
+  }
+  .group th,
+  .group td {
+    background: var(--ground);
+    color: var(--ink);
+    font-weight: 600;
+    font-size: 14px;
+  }
+  tr.up td {
+    background: var(--accent-soft);
+  }
+  tr.down td {
+    background: var(--warn-soft);
+  }
+  .try {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .try .input {
+    width: 6.5em;
+    min-height: 32px;
+    padding: 4px 6px;
+    text-align: right;
+  }
+  .to {
+    display: block;
+    white-space: nowrap;
+  }
+  @media (max-width: 480px) {
+    .trying .delta {
+      max-width: 11em;
+      white-space: normal;
+    }
+    .trying .who {
+      max-width: 5.5em;
+    }
+    .trying .try .input {
+      width: 4.6em;
+    }
+  }
+  .step {
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    border: 1px solid var(--field);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+  }
+  .step:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .delta {
+    display: block;
+    margin-top: 2px;
+  }
+  .up .delta {
+    color: var(--accent);
+  }
+  .down .delta,
+  .warn-text {
+    color: var(--warn-ink);
+  }
+  .after {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
   }
   .word {
     display: block;

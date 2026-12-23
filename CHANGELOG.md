@@ -3,6 +3,13 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## Unreleased
+
+- Positioning groups your holdings by type (stocks, bonds, real assets, other, cash) with subtotals.
+- Try changes, on Positioning: raise or lower what you hold and see today against after, for each holding, each type, your fit now and in all eight kinds of conditions. It says what is paid from cash, what goes to cash and when new money is needed. Nothing is recorded.
+- What moved your holdings, on Positioning: each price change over a week, a month, three months or a year, worked out from the prices kept in your file, with the currency's part shown apart. With Claude Code set up in the assistant, Explain with Claude looks up why on public pages: every reason has its page and is marked as reported or likely, and it says when there is no clear one or when public prices disagree with yours. It is sent tickers, names, ISINs and currencies with the dates and percentage of each change, never how much you hold.
+- The MCP tools gain price_changes, and positioning can try changes.
+
 ## 0.19.1 — 2026-12-22
 
 - The portfolio map leaves out cash and private stakes, whose value does not change with the markets, so the holdings that do move fill it. They are named with their amounts below the map, and shares are of what is shown.

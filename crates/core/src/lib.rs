@@ -11,6 +11,7 @@ mod error;
 pub mod import;
 pub mod investments;
 pub mod cfo;
+pub mod changes;
 pub mod debt;
 pub mod declaration;
 pub mod jurisdiction;

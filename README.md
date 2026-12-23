@@ -73,6 +73,18 @@ the assistant, **Update with Claude** reads today's conditions from public
 pages, each level with its source, and you accept it before it is saved;
 Claude is sent no holdings or amounts. Without it, set the levels by hand.
 The reading counts as out of date after 30 days.
+Holdings are grouped by type (stocks, bonds, real assets, other, cash) with
+subtotals. **Try changes** raises or lowers any of them and shows today
+against after: each share, the fit now and in all eight kinds of conditions,
+and what comes from cash or needs new money. Nothing is recorded.
+
+**What moved your holdings**, on the same page, shows each price change over a
+week, a month, three months or a year, worked out from the prices kept in
+your file, with the currency's part apart. **Explain with Claude** looks up
+why on public pages, marks each reason as reported or likely with its page,
+and says so when it finds none or when public prices disagree with yours. It is sent tickers, names, ISINs and
+currencies with the dates and percentage of each change, never how much you
+hold. The explanations are not saved.
 
 **Portfolio map** draws every holding as a tile the size of its value,
 grouped by what it is, coloured by gain, by fit today or by kind.

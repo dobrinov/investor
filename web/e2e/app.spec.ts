@@ -313,6 +313,71 @@ test('Claude reads the markets for positioning without seeing your holdings, and
   await expect(page.getByRole('link', { name: 'example.org' })).toBeVisible()
 })
 
+test('positions are grouped by type, and trying changes shows today against after', async ({ page }) => {
+  await page.goto('/app/#example/positioning')
+  const mix = page.getByRole('region', { name: 'Your mix in these conditions' })
+  for (const type of ['Stocks', 'Bonds', 'Cash']) await expect(mix.getByRole('rowheader', { name: type, exact: true })).toBeVisible()
+  await mix.getByRole('button', { name: 'Try changes' }).click()
+  await expect(mix.getByRole('status')).toHaveCount(0)
+  await mix.getByRole('button', { name: 'Try less VWCE' }).click()
+  const row = mix.getByRole('row', { name: /VWCE/ })
+  await expect(row).toContainText('▼ decrease by')
+  await expect(row).toContainText('→')
+  await expect(mix.getByRole('status')).toContainText('goes to cash')
+  // More than the cash there is asks for new money, and shows as an increase.
+  await mix.getByRole('spinbutton', { name: /^Change in VWCE/ }).fill('900000')
+  await mix.getByRole('spinbutton', { name: /^Change in VWCE/ }).press('Tab')
+  await expect(row).toContainText('▲ increase by €900,000.00')
+  await expect(mix.getByRole('status')).toContainText('new money needed')
+  // No more can be sold than is held.
+  await mix.getByRole('spinbutton', { name: /^Change in VWCE/ }).fill('-900000')
+  await mix.getByRole('spinbutton', { name: /^Change in VWCE/ }).press('Tab')
+  await expect(row).toContainText('→ 0%')
+  await mix.getByRole('button', { name: 'Start over' }).click()
+  await expect(mix.getByRole('status')).toHaveCount(0)
+  await mix.getByRole('button', { name: 'Stop trying' }).click()
+  await expect(row.getByRole('combobox')).toHaveValue('world_stocks')
+})
+
+test('Claude explains price changes from public pages, sent no amounts', async ({ page }) => {
+  const answer = {
+    explanations: [
+      { symbol: 'VWCE', certainty: 'reported', reasons: [{ why: 'World shares rose after the rate cut.', source: 'https://example.org/markets' }, { why: 'A reason without a page.', source: '' }] },
+      { symbol: 'AAPL', certainty: 'reported', reasons: [{ why: 'Only my own knowledge.', source: 'none' }] },
+      { symbol: 'BTC', certainty: 'mismatch', reasons: [{ why: 'Public closes rose less.', source: 'https://example.com/btc' }] },
+    ],
+  }
+  await page.addInitScript(claudeCode(JSON.stringify(answer)))
+  await page.goto('/app/#example/positioning')
+  const card = page.getByRole('region', { name: 'What moved your holdings' })
+  await card.getByRole('combobox', { name: 'Period' }).selectOption('365')
+  await expect(card.getByRole('rowheader', { name: 'Stocks' })).toBeVisible()
+  await expect(card.getByRole('row', { name: /VWCE/ })).toContainText('%')
+  await card.getByRole('button', { name: 'Explain with Claude' }).click()
+  await expect(card.getByText('World shares rose after the rate cut.')).toBeVisible()
+  await expect(card.getByText('Reported reason')).toHaveCount(1)
+  await expect(card.getByRole('link', { name: 'example.org' })).toBeVisible()
+  await expect(card.getByText('Check this price: public prices differ')).toHaveCount(1)
+  await expect(card.getByText('Likely reason')).toHaveCount(0)
+  // A reason without a page is dropped, and what is left without one is said to be unclear.
+  await expect(card.getByText('A reason without a page.')).toHaveCount(0)
+  await expect(card.getByText('Only my own knowledge.')).toHaveCount(0)
+  await expect(card.getByText('Claude found no clear reason for this change.').first()).toBeVisible()
+  const [call] = await asked(page)
+  expect(call.web).toBe(true)
+  expect(call.prompt).toContain('"change_pct"')
+  expect(call.prompt).not.toMatch(/"units"|"value"|"cost"|"effect"|"price"/)
+})
+
+test('without Claude Code price changes still show, with how to get the reasons', async ({ page }) => {
+  await page.goto('/app/#example/positioning')
+  const card = page.getByRole('region', { name: 'What moved your holdings' })
+  await card.getByRole('combobox', { name: 'Period' }).selectOption('365')
+  await expect(card.getByRole('row', { name: /VWCE/ })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Explain with Claude' })).toHaveCount(0)
+  await expect(card.getByText(/choose Claude Code in the assistant/)).toBeVisible()
+})
+
 test('Claude updates prices from public pages once you accept, sent only tickers', async ({ page }) => {
   const found = { prices: [{ symbol: 'VWCE', price: '150.10', currency: 'EUR', date: new Date().toISOString().slice(0, 10), source: 'https://www.boerse-frankfurt.de/etf/vwce' }], rates: [] }
   await page.addInitScript(claudeCode(JSON.stringify(found)))

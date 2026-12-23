@@ -1,8 +1,9 @@
 // Claude reads the markets for the app: today's economic conditions for the
-// Positioning screen, and the latest prices of holdings and exchange rates.
-// It is sent no amounts, accounts or names of people: only the forces to
-// rate, or the symbols and currencies to price. What it finds comes back for
-// the person to accept before anything is saved.
+// Positioning screen, the latest prices of holdings and exchange rates, and
+// why prices moved. It is sent no amounts, accounts or names of people: only
+// the forces to rate, the symbols and currencies to price, or the price
+// changes to explain. What it finds comes back for the person to accept
+// before anything is saved; explanations are shown and not saved.
 import { canLookUp, complete, loadSettings } from './assistant.svelte'
 import { i18n } from './i18n.svelte'
 
@@ -141,4 +142,57 @@ export async function lookUpPrices(asks: PriceAsk[], currencies: string[], base:
   const settings = loadSettings()
   if (!settings || !canLookUp(settings)) throw new Error('Looking up prices needs Claude Code.')
   return parsePrices(await complete(settings, SYSTEM, pricesPrompt(asks, currencies, base), true), asks, currencies)
+}
+
+// --- Why prices moved ---------------------------------------------------------
+
+/** A price change to explain: public facts about the security, no amounts. */
+export interface ChangeAsk {
+  symbol: string
+  name?: string
+  isin?: string
+  currency: string
+  from: string
+  to: string
+  change_pct: number
+}
+export interface Explanation {
+  symbol: string
+  /** reported: a page says it moved the price; likely: the timing and kind fit; mismatch: public prices disagree with the app's. */
+  certainty: 'reported' | 'likely' | 'mismatch' | 'unclear'
+  reasons: { why: string; source: string }[]
+}
+
+export function explainPrompt(asks: ChangeAsk[]): string {
+  return `Today is ${today()}. For each of these listed securities, funds, metals or coins, find out why its price changed between the two dates. change_pct is the change in the given currency, worked out by the app from its own prices: ${JSON.stringify(asks)}
+Search the web and read the pages first. For a company look for results, guidance, news and its sector; for a fund look at the index and the markets it holds, not the fund itself; for metals and coins at rates, the dollar and flows.
+Rules:
+- Only give a reason you read on a page now, about the time between those dates. Never guess and never explain with general knowledge.
+- certainty is "reported" when a page says this moved the price, "likely" when the event and its timing fit but no page says so, "unclear" when you find nothing convincing; then leave reasons empty. Unclear is a good answer: small changes are often noise.
+- When public prices for those dates clearly disagree with change_pct (a split, another listing or a wrong price), certainty is "mismatch": give only that as the reason, with the public prices and the page. A small difference between closing and intraday prices is not a mismatch.
+- One to three reasons each, the most important first, each one sentence with the date and figures from the page. No advice and no forecasts.
+Reply with JSON only, "why" in ${language()}:
+{"explanations": [{"symbol": "VWCE", "certainty": "reported", "reasons": [{"why": "one sentence", "source": "https://the page you read"}]}]}`
+}
+
+/** One explanation for each change asked about; a reason without a page is dropped. */
+export function parseExplanations(text: string, asks: ChangeAsk[]): Explanation[] {
+  const data = jsonIn(text)
+  const given = (Array.isArray(data.explanations) ? data.explanations : []).filter((e): e is Record<string, unknown> => !!e && typeof e === 'object')
+  return asks.map(({ symbol }) => {
+    const e = given.find((x) => x.symbol === symbol)
+    const reasons = (Array.isArray(e?.reasons) ? e.reasons : [])
+      .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object')
+      .map((r) => ({ why: typeof r.why === 'string' ? r.why.trim() : '', source: web(r.source) }))
+      .filter((r) => r.why && r.source)
+      .slice(0, 3)
+    const certainty = !reasons.length || e?.certainty === 'unclear' ? 'unclear' : e?.certainty === 'reported' || e?.certainty === 'mismatch' ? e.certainty : 'likely'
+    return { symbol, certainty, reasons: certainty === 'unclear' ? [] : reasons }
+  })
+}
+
+export async function explainChanges(asks: ChangeAsk[]): Promise<Explanation[]> {
+  const settings = loadSettings()
+  if (!settings || !canLookUp(settings)) throw new Error('Explaining prices needs Claude Code.')
+  return parseExplanations(await complete(settings, SYSTEM, explainPrompt(asks), true), asks)
 }

@@ -138,6 +138,7 @@ fn english(code: &str) -> &'static str {
         "assistant.unknownTool" => "there is no tool called {name}",
         "assistant.badArgs" => "{detail}",
         "positioning.missingForce" => "the reading needs a level for {force}",
+        "positioning.notHeld" => "there is no holding called {symbol} to change",
         "positioning.outOfRange" => "{force} must be between -2 and 2",
         "positioning.unknownForce" => "there is no force called {force}",
         "positioning.unknownKind" => "there is no kind of holding called {kind}",

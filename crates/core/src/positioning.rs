@@ -303,11 +303,47 @@ fn worst(parts: &[(String, f64)]) -> (&'static str, f64) {
     REGIMES.iter().map(|(id, x)| (*id, mix(parts, x))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or(("", 0.0))
 }
 
+/// The mix after buying more or selling some of what is held. Purchases are
+/// paid from the sales, then from cash, and the rest is new money; what sales
+/// leave over goes to cash.
+fn attempt(held: &[&Holding], changes: &BTreeMap<String, f64>, x: &[f64; 6]) -> Result<Value> {
+    if let Some(symbol) = changes.keys().find(|s| s.is_empty() || !held.iter().any(|h| h.symbol == **s)) {
+        return Err(Error::user("positioning.notHeld").arg("symbol", symbol));
+    }
+    let mut after: Vec<(&str, &str, f64)> = Vec::new();
+    let mut net = 0.0;
+    let mut cash = 0.0;
+    for h in held {
+        if h.symbol.is_empty() {
+            cash = h.value;
+            continue;
+        }
+        // No more can be sold than is held.
+        let change = changes.get(&h.symbol).copied().unwrap_or(0.0).max(-h.value);
+        net += change;
+        after.push((&h.symbol, h.kind.as_deref().unwrap_or(""), h.value + change));
+    }
+    let from_cash = net.min(cash);
+    after.push(("", "cash", cash - from_cash));
+    let parts: Vec<(String, f64)> = after.iter().map(|(_, k, w)| ((*k).to_owned(), *w)).collect();
+    let total: f64 = parts.iter().map(|p| p.1).sum();
+    Ok(json!({
+        "total": round(total),
+        "fit": round(mix(&parts, x)),
+        "from_cash": round(from_cash),
+        "new_money": round(net - from_cash),
+        "holdings": after.iter().map(|(s, _, w)| json!({ "symbol": s, "value": round(*w), "share": round(if total > 0.0 { w / total * 100.0 } else { 0.0 }) })).collect::<Vec<_>>(),
+        "regimes": REGIMES.iter().map(|(id, rx)| json!({ "id": id, "fit": round(mix(&parts, rx)) })).collect::<Vec<_>>(),
+        "weakest": worst(&parts).0,
+    }))
+}
+
 /// The positioning page in one value: the conditions used, each holding's
 /// fit, the mix in each regime, and up to two moves of `share` percent.
 /// `regime` picks one of the eight instead of today's reading; `given`
-/// overrides the levels outright.
-pub fn analyse(v: &Vault, regime: Option<&str>, given: Option<[f64; 6]>, share: f64, today: NaiveDate) -> Result<Value> {
+/// overrides the levels outright. `changes` are amounts to try more or less
+/// of, by symbol: `tried` then has the mix after them, next to today's.
+pub fn analyse(v: &Vault, regime: Option<&str>, given: Option<[f64; 6]>, share: f64, changes: &BTreeMap<String, f64>, today: NaiveDate) -> Result<Value> {
     let reading = v.positioning.reading.as_ref();
     let x = match (given, regime) {
         (Some(x), _) => x,
@@ -323,6 +359,8 @@ pub fn analyse(v: &Vault, regime: Option<&str>, given: Option<[f64; 6]>, share: 
     let best = regimes.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|r| r.0);
     let (weak, weak_fit) = worst(&parts);
     let weak_x = REGIMES.iter().find(|r| r.0 == weak).map(|r| r.1).unwrap_or([0.0; 6]);
+
+    let tried = (!changes.is_empty()).then(|| attempt(&counted, changes, &x)).transpose()?;
 
     // Moves: sell part of one holding, buy one kind.
     let step = if total < 20_000.0 { 100.0 } else { 500.0 };
@@ -389,6 +427,8 @@ pub fn analyse(v: &Vault, regime: Option<&str>, given: Option<[f64; 6]>, share: 
         "best": best,
         "weakest": weak,
         "moves": moves,
+        "step": step,
+        "tried": tried,
         "kinds": KINDS.iter().map(|k| k.0).collect::<Vec<_>>(),
         "note": "Fit is a rule of thumb from -3 (poor) to +3 (strong): each kind's sensitivity to the six forces times the conditions, plus a small long-run return term; the mix is weighted by value. Sensitivities are judgement, not fitted to data, and ignore valuations. Private holdings are left out.",
     }))
@@ -408,6 +448,37 @@ mod tests {
         assert_eq!(company("Microsoft Corp.", Some("USD")), Some("us_stocks"));
         assert_eq!(company("Novo Nordisk A/S", Some("DKK")), Some("europe_stocks"));
         assert_eq!(company("Vanguard FTSE All-World", Some("EUR")), None);
+    }
+
+    #[test]
+    fn tried_changes_show_the_mix_after_and_who_pays() {
+        let day = NaiveDate::from_ymd_opt(2026, 10, 25).unwrap();
+        let v = crate::example::vault(day, "en").unwrap();
+        let run = |c: &[(&str, f64)]| analyse(&v, Some("recession"), None, 5.0, &c.iter().map(|(s, a)| ((*s).to_owned(), *a)).collect(), day);
+        let of = |list: &Value, symbol: &str| list.as_array().unwrap().iter().find(|h| h["symbol"] == symbol).map(|h| h["value"].as_f64().unwrap()).unwrap();
+        let now = run(&[]).unwrap();
+        assert!(now["tried"].is_null());
+        let (total, cash, vwce) = (now["total"].as_f64().unwrap(), of(&now["holdings"], ""), of(&now["holdings"], "VWCE"));
+
+        // A sale goes to cash: the same money, a better fit in a recession.
+        let t = run(&[("VWCE", -1000.0)]).unwrap()["tried"].clone();
+        assert!((of(&t["holdings"], "VWCE") - (vwce - 1000.0)).abs() < 0.02);
+        assert!((of(&t["holdings"], "") - (cash + 1000.0)).abs() < 0.02);
+        assert!((t["total"].as_f64().unwrap() - total).abs() < 0.02);
+        assert_eq!(t["from_cash"], -1000.0);
+        assert!(t["fit"].as_f64() > now["fit"].as_f64());
+
+        // More than the cash there is needs new money.
+        let t = run(&[("VWCE", cash + 500.0)]).unwrap()["tried"].clone();
+        assert_eq!(of(&t["holdings"], ""), 0.0);
+        assert!((t["new_money"].as_f64().unwrap() - 500.0).abs() < 0.02);
+        assert!((t["total"].as_f64().unwrap() - total - 500.0).abs() < 0.02);
+
+        // No more can be sold than is held, and only what is held can change.
+        let t = run(&[("VWCE", -1e9)]).unwrap()["tried"].clone();
+        assert_eq!(of(&t["holdings"], "VWCE"), 0.0);
+        assert!((t["total"].as_f64().unwrap() - total).abs() < 0.02);
+        assert!(run(&[("NOPE", 1.0)]).is_err());
     }
 
     #[test]
