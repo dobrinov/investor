@@ -111,7 +111,7 @@ pub fn lines(v: &Vault, args: &Value, env: &Env) -> Vec<String> {
             let Some(o) = &v.positioning.outlook else { return vec![] };
             let knew = knew(v, o);
             let year = o.made.checked_add_months(Months::new(12)).unwrap_or(o.made);
-            let mut out = vec![line(o.id.clone(), "outlook", &o.instructions, object(json!({ "verdict": o.verdict, "reason": o.reason, "knew": knew, "findings": o.findings })))];
+            let mut out = vec![line(o.id.clone(), "outlook", &o.instructions, object(json!({ "verdict": o.verdict, "reason": o.reason, "knew": knew, "findings": o.findings, "ahead": { "short": o.ahead_short, "long": o.ahead_long }, "changes": o.changes, "dates": o.dates, "drivers": o.drivers })))];
             for p in &o.predictions {
                 let mut m = reasoning(&p.view, &o.findings);
                 m.extend(object(json!({ "outlook": o.id, "settles": p.settles, "rule": p.rule, "price_test": p.price_test, "symbols": p.symbols, "against": p.against, "change_mind": p.change_mind, "knew": knew })));
@@ -119,7 +119,7 @@ pub fn lines(v: &Vault, args: &Value, env: &Env) -> Vec<String> {
             }
             for (n, s) in o.suggestions.iter().enumerate() {
                 let id = format!("{}-s{:02}", o.id, n + 1);
-                out.push(line(id.clone(), "suggestion", &o.instructions, object(json!({ "outlook": o.id, "symbol": s.symbol, "share_now": pc(i32::from(s.share_now)), "share_suggested": pc(i32::from(s.share_suggested)), "action": s.action, "cost": s.cost.map(|c| pc(i32::from(c))), "why": s.why, "with_others": s.with_others, "short": format!("{id}-short"), "long": format!("{id}-long") }))));
+                out.push(line(id.clone(), "suggestion", &o.instructions, object(json!({ "outlook": o.id, "symbol": s.symbol, "share_now": pc(i32::from(s.share_now)), "share_suggested": pc(i32::from(s.share_suggested)), "aim": s.aim.map(|a| pc(i32::from(a))), "action": s.action, "cost": s.cost.map(|c| pc(i32::from(c))), "why": s.why, "with_others": s.with_others, "short": format!("{id}-short"), "long": format!("{id}-long") }))));
                 for (view, name) in [(&s.short, "short"), (&s.long, "long")] {
                     let Some(view) = view else { continue };
                     let mut m = reasoning(view, &o.findings);
@@ -288,7 +288,7 @@ mod tests {
         v.positioning.log.on = true;
         assert_eq!(lines(&v, &event, &env).len(), 1);
         assert!(lines(&v, &json!({ "event": "talk", "question": "Q" }), &env).is_empty(), "conversations start off");
-        let o = Outlook { id: "o".into(), made: today, horizon_years: 10, verdict: "V".into(), reason: "R".into(), parts: 1, findings: vec![], suggestions: vec![], dates: vec![], predictions: vec![], notes: vec![], bank_idea: None, bank_apart: true, talks: vec![], basis: String::new(), instructions: "0+0".into() };
+        let o = Outlook { id: "o".into(), made: today, horizon_years: 10, verdict: "V".into(), reason: "R".into(), parts: 1, findings: vec![], suggestions: vec![], dates: vec![], predictions: vec![], notes: vec![], bank_idea: None, bank_apart: true, ahead_short: None, ahead_long: None, drivers: vec![], changes: vec![], since: None, talks: vec![], basis: String::new(), instructions: "0+0".into() };
         assert!(knew(&v, &o).get("amounts").is_none());
         v.positioning.log.amounts = true;
         assert!(knew(&v, &o)["amounts"]["VWCE"].as_f64().unwrap() > 0.0);

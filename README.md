@@ -65,11 +65,15 @@ the assistant needs the desktop app.
 
 **Positioning** opens with **Claude's outlook** (desktop app, with Claude Code):
 what to hold, sell or buy more of, judged together for money needed in 3, 10
-or 20 years, with the chance of each view and every step that led to it, dates
-to watch, predictions for the next year, warnings and ideas. It works in two
+or 20 years, with the chance of each view and every step that led to it. The next
+12 months and the whole period each have a chart of good, middle and poor
+results, with what could change them numbered on it. Enter what you add each
+month and it says where the next purchases should go, worked out by the app.
+There are also predictions for the next year, warnings and ideas. It works in two
 steps. The first reads the web and is sent only tickers, names, ISINs and
 kinds. The second advises without web access and is sent shares in percent,
-purchase dates, gains in percent, your period, your tax country and how large
+purchase dates, gains in percent, your period, your tax country, your last
+outlook, whether you add money monthly (never how much) and how large
 your bank money is compared with your holdings. Bank money is otherwise left out
 of the mix, so it does not outweigh what you hold. Amounts,
 units and the names of accounts, banks and brokers are never sent, and you see

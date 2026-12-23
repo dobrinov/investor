@@ -1,9 +1,9 @@
 <script lang="ts">
-  // Positioning: Claude's outlook on the whole portfolio, what is coming,
+  // Positioning: Claude's outlook on the whole portfolio,
   // simulations side by side, how predictions turned out, and the current
   // conditions with how the mix fits them.
   import Conditions from '../components/Conditions.svelte'
-  import Coming from '../components/outlook/Coming.svelte'
+  import Predictions from '../components/outlook/Predictions.svelte'
   import OutlookTab from '../components/outlook/OutlookTab.svelte'
   import Simulations from '../components/outlook/Simulations.svelte'
   import TrackRecord from '../components/outlook/TrackRecord.svelte'
@@ -14,7 +14,7 @@
   import { analyse } from '../lib/positioning'
   import { app } from '../lib/state.svelte'
 
-  const TABS = ['outlook', 'coming', 'simulations', 'record', 'conditions'] as const
+  const TABS = ['outlook', 'simulations', 'record', 'conditions'] as const
   let tab = $state<(typeof TABS)[number]>('outlook')
   const s = $derived.by(() => {
     void app.snapshot
@@ -70,9 +70,8 @@
 <div class="panel" role="tabpanel" id="pos-panel" aria-labelledby="pos-{tab}">
   {#if s}
     {#if tab === 'outlook'}<OutlookTab state={s} bind:again onsimulate={fromOutlook} />
-    {:else if tab === 'coming'}<Coming state={s} />
     {:else if tab === 'simulations'}<Simulations state={s} {kinds} {start} />
-    {:else if tab === 'record'}<TrackRecord state={s} />
+    {:else if tab === 'record'}{#if s.outlook}<Predictions outlook={s.outlook} />{/if}<TrackRecord state={s} />
     {:else}<Conditions onsimulate={fromChanges} />{/if}
     {#if tab !== 'conditions'}<p class="muted note">{t('ol.estimates')}</p>{/if}
   {/if}

@@ -184,6 +184,11 @@ The person sees which predictions came true, whether things given 70% happen abo
 - **FR-018**: The outlook MUST make 5 to 10 predictions for the next 12 months. Each MUST be a yes/no question with a settle date and a settling rule that does not depend on opinion.
 - **FR-019**: Each prediction MUST start from a historical rate where one exists, then list each adjustment. The shown steps MUST add up to the final chance.
 
+- **FR-047**: The next 12 months and the chosen period MUST each be shown on their own: a view of that period, the range of results over time, and the points that could change it, marked on the chart, each with its chances, effect and what to do.
+- **FR-048**: The person MUST be able to enter what they add each month and see where the next purchases should go. The app MUST work this out from the suggested shares without sales, and MUST NOT send the amount.
+- **FR-049**: An outlook MUST say what changed since the one before, when there is one, and when the next check is worth doing.
+- **FR-050**: Reasons, chances and dates MUST stay visible when the advice is to hold everything.
+
 **Simulations**
 
 - **FR-020**: The person MUST be able to create, name, copy, change and delete simulations, each in its own tab, and keep at least 10.

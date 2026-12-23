@@ -1,15 +1,18 @@
 <script lang="ts">
-  // The outlook: one verdict on the whole portfolio, then what to do with
-  // each holding and why. Claude's words hold no amounts; every amount here
+  // The outlook: one verdict on the whole portfolio and what changed since
+  // the last one, how each period looks, where new money goes, then each
+  // holding and why. Claude's words hold no amounts; every amount here
   // is worked out by the app.
   import { tick } from 'svelte'
   import { date, money, whole } from '../../lib/format'
   import { t } from '../../lib/i18n.svelte'
   import { savePlan } from '../../lib/investments'
-  import { kindName, nameOf, pct, period, record, type Outlook, type OutlookState, type Suggestion } from '../../lib/outlook.svelte'
+  import { inMonths, kindName, nameOf, pct, period, record, type Outlook, type OutlookState, type Suggestion, type View } from '../../lib/outlook.svelte'
   import { app } from '../../lib/state.svelte'
   import ExternalLink from '../ExternalLink.svelte'
+  import Ahead from './Ahead.svelte'
   import Ask from './Ask.svelte'
+  import NextPurchase from './NextPurchase.svelte'
   import Steps from './Steps.svelte'
 
   let { state: s, outlook: o, onsimulate }: { state: OutlookState; outlook: Outlook; onsimulate: () => void } = $props()
@@ -27,8 +30,20 @@
   }
   const most = $derived(Math.max(...o.suggestions.map((x) => Math.max(x.share_now, x.share_suggested))))
   const amount = (x: Suggestion) => ((x.share_suggested - x.share_now) / 10000) * s.total
-  const action = (x: Suggestion) => t(x.symbol ? (x.new ? 'ol.act.new' : `ol.act.${x.action}`) : (`ol.cash.${x.action === 'hold' ? 'hold' : x.action === 'buy_more' ? 'more' : 'less'}`) as 'ol.act.hold')
+  /** Left alone now, but new money goes there. */
+  const later = (x: Suggestion) => !!x.symbol && x.action === 'hold' && (x.aim ?? 0) - x.share_now >= 50
+  const action = (x: Suggestion) => t(later(x) ? 'ol.nextOnly' : small && x.symbol && x.action !== 'hold' ? (amount(x) > 0 ? 'ol.nextOnly' : 'ol.act.hold') : small && !x.symbol ? 'ol.cash.hold' : x.symbol ? (x.new ? 'ol.act.new' : `ol.act.${x.action}`) : (`ol.cash.${x.action === 'hold' ? 'hold' : x.action === 'buy_more' ? 'more' : 'less'}`) as 'ol.act.hold')
   const last = (list?: { p10: number; p50: number }[]) => list?.[list.length - 1]
+  /** The period shown, on the chart and beside each holding. */
+  let full = $state(false)
+  const view = (x: Suggestion) => (full ? x.long : x.short)
+  /** Claude's words, or in older outlooks its strongest reason. */
+  const decides = (v: View | undefined) => v && (v.decides || [...v.steps].sort((a, b) => Math.abs(b.points) - Math.abs(a.points))[0]?.why || v.start_why)
+  // Changes not worth their costs are left to new money.
+  const small = $derived(o.hold_everything && o.suggestions.some((x) => x.action !== 'hold'))
+  const today = new Date().toISOString().slice(0, 10)
+  const nextDate = $derived(o.dates.find((d) => d.date >= today)?.date)
+  const passed = $derived(o.dates.filter((d) => d.date < today).at(-1)?.date)
   const long = $derived(o.long && { now: last(o.long.unchanged)!, then: last(o.long.bands)! })
   const year = $derived(o.year && { now: last(o.year.unchanged)!.p10 - o.year.start, then: last(o.year.bands)!.p10 - o.year.start })
   const signed = (n: number) => `${n < 0 ? '−' : '+'}${whole(Math.abs(n), base)}`
@@ -66,28 +81,29 @@
 <section class="hero" aria-labelledby="verdict">
   <div class="say">
     <p class="soft">{t('ol.madeOn', { date: date(o.made), years: o.horizon_years })}</p>
-    <h2 id="verdict">{o.hold_everything ? t('ol.holdAll') : o.verdict}</h2>
-    <p>{o.hold_everything ? t('ol.holdAllWhy') : o.reason}</p>
+    <h2 id="verdict">{small ? t('ol.holdAll') : o.verdict}</h2>
+    <p>{#if small}{t('ol.holdAllWhy')}{' '}{/if}{o.reason}</p>
+    <p class="soft check">{passed ? t('ol.checkNow', { date: date(passed) }) : nextDate ? t('ol.nextCheck', { date: date(nextDate) }) : ''}</p>
   </div>
-  {#if long && year}
-    <div class="figures">
-      <table>
-        <thead><tr><th scope="col">{t('ol.yourMoney', { amount: whole(s.total, base) })}</th><th scope="col">{t('ol.asIs')}</th><th scope="col">{t('ol.suggested')}</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">{t('ol.middleIn', { years: o.horizon_years })}</th><td class="num">{whole(long.now.p50, base)}</td><td class="num"><strong>{whole(long.then.p50, base)}</strong></td></tr>
-          <tr><th scope="row">{t('ol.poor')}</th><td class="num">{whole(long.now.p10, base)}</td><td class="num"><strong>{whole(long.then.p10, base)}</strong></td></tr>
-          <tr><th scope="row">{t('ol.badYear')}</th><td class="num">{signed(year.now)}</td><td class="num"><strong>{signed(year.then)}</strong></td></tr>
-        </tbody>
-      </table>
-      <p class="soft">{t('ol.workedOut', { cost: money(o.year!.costs.total, base) })}</p>
+  {#if o.changes?.length && o.since}
+    <div class="changes">
+      <h3>{t('ol.sinceLast', { date: date(o.since) })}</h3>
+      <ul>{#each o.changes as c, i (i)}<li><span><strong>{t(`ol.${c.direction}`)}</strong> {c.text}</span></li>{/each}</ul>
     </div>
   {/if}
 </section>
 
-{#snippet table()}
+<Ahead state={s} outlook={o} bind:long={full} />
+<NextPurchase state={s} outlook={o} />
+
+<section class="card" aria-labelledby="bal-title">
+  <div>
+    <h2 id="bal-title">{t('ol.heldOver', { period: full ? period(o.horizon_years * 12) : inMonths(12) })}</h2>
+    <p class="muted">{t('ol.heldHint')}{#if small}{' '}{t('ol.holdAllWhy')}{/if}</p>
+  </div>
   <div class="table-wrap">
     <table class="rows">
-      <thead><tr><th scope="col">{t('pos.holding')}</th><th scope="col">{t('ol.shareCol')}</th><th scope="col">{t('ol.suggestion')}</th><th scope="col">{t('ol.chance12')}</th><th scope="col">{t('ol.chanceLong', { years: o.horizon_years })}</th><th scope="col"><span class="sr-only">{t('ol.why')}</span></th></tr></thead>
+      <thead><tr><th scope="col">{t('pos.holding')}</th><th scope="col">{t('ol.shareCol')}</th><th scope="col">{t('ol.suggestion')}</th><th scope="col">{t('ol.chance')}</th><th scope="col">{t('ol.decides')}</th><th scope="col"><span class="sr-only">{t('ol.why')}</span></th></tr></thead>
       <tbody>
         {#each o.suggestions as x (x.symbol)}
           <tr class:on={why?.symbol === x.symbol}>
@@ -95,10 +111,11 @@
             <td>
               <span class="num">{pct(x.share_now, 1)} → <strong>{pct(x.share_suggested, 1)}</strong></span>
               <span class="bars" aria-hidden="true"><i class="now" style="width: {(x.share_now / most) * 100}%"></i><i style="width: {(x.share_suggested / most) * 100}%"></i></span>
+              {#if x.aim !== undefined && Math.abs(x.aim - x.share_suggested) >= 50}<span class="small aim">{t('ol.aim', { percent: pct(x.aim) })}</span>{/if}
             </td>
-            <td><strong class:sell={amount(x) < 0 && x.symbol && x.action !== 'hold'}>{action(x)}</strong>{#if x.action !== 'hold'}<br /><span class="muted small num">{whole(Math.abs(amount(x)), base)}</span>{/if}</td>
-            <td data-label={t('ol.chance12')}>{#if x.short}<strong class="num">{pct(x.short.chance)}</strong>{:else}<span class="warn-text">{t('ol.inflation')}</span>{/if}</td>
-            <td data-label={t('ol.chanceLong', { years: o.horizon_years })}>{#if x.long}<strong class="num">{pct(x.long.chance)}</strong>{:else}<span class="warn-text">{t('ol.inflation')}</span>{/if}</td>
+            <td><strong class:sell={!small && amount(x) < 0 && x.symbol && x.action !== 'hold'}>{action(x)}</strong>{#if x.action !== 'hold' && !small}<br /><span class="muted small num">{whole(Math.abs(amount(x)), base)}</span>{/if}</td>
+            <td data-label={t('ol.chance')}>{#if view(x)}<strong class="num">{pct(view(x)!.chance)}</strong>{:else}<span class="warn-text">{t('ol.inflation')}</span>{/if}</td>
+            <td class="decides" data-label={t('ol.decides')}>{decides(view(x)) ?? ''}</td>
             <td class="right"><button class="btn ghost" aria-pressed={why?.symbol === x.symbol} aria-label={t('ol.whyFor', { name: nameOf(x.symbol) })} onclick={() => show(x.symbol)}>{t('ol.why')}</button></td>
           </tr>
         {/each}
@@ -112,7 +129,7 @@
       <p>{why.why}</p>
       <div class="three">
         {#if why.with_others.length}<div><h4>{t('ol.others')}</h4>{#each why.with_others as w (w.symbol)}<p><strong>{nameOf(w.symbol)}:</strong> {w.why}</p>{/each}</div>{/if}
-        {#if why.symbol}<div><h4>{t('ol.costOf')}</h4><p>{why.action === 'hold' ? t('ol.costNone') : why.cost === undefined ? t('ol.costUnknown') : t('ol.costAbout', { amount: money((Math.abs(amount(why)) * why.cost) / 10000, base) })}</p></div>{/if}
+        {#if why.symbol}<div><h4>{t('ol.costOf')}</h4><p>{why.action === 'hold' || small ? t('ol.costNone') : why.cost === undefined ? t('ol.costUnknown') : t('ol.costAbout', { amount: money((Math.abs(amount(why)) * why.cost) / 10000, base) })}</p></div>{/if}
       </div>
       {#if why.short && why.long}
         <div class="two">
@@ -122,36 +139,35 @@
       {/if}
       <div class="actions">
         {#key why.symbol}<Ask about="holding:{why.symbol}" label={nameOf(why.symbol)} outlook={o} />{/key}
-        {#if why.symbol && why.action !== 'hold'}<button class="btn ghost" onclick={() => add([why])}>{t('ol.plan.one')}</button>{/if}
+        {#if why.symbol && why.action !== 'hold' && !small}<button class="btn ghost" onclick={() => add([why])}>{t('ol.plan.one')}</button>{/if}
       </div>
     </section>
   {/if}
 
   <div class="actions">
-    <button class="btn" onclick={() => add(o.suggestions)} disabled={o.stale}>{t('ol.plan.all')}</button>
+    {#if !small && o.suggestions.some((x) => x.symbol && x.action !== 'hold')}<button class="btn" onclick={() => add(o.suggestions)} disabled={o.stale}>{t('ol.plan.all')}</button>{/if}
     <button class="btn ghost" onclick={onsimulate}>{t('ol.asSimulation')}</button>
-    <span class="muted small" role="status">{#if added}{t('ol.plan.added', { names: added })}{:else}{t('ol.plan.nothing')}{/if}</span>
+    <span class="muted small" role="status">{#if added}{t('ol.plan.added', { names: added })}{:else if !small && o.suggestions.some((x) => x.symbol && x.action !== 'hold')}{t('ol.plan.nothing')}{/if}</span>
     {#if added}<button class="btn ghost" onclick={() => (app.view = 'trade')}>{t('pos.move.openTrade')}</button>{/if}
   </div>
   {#if planError}<p class="error" role="alert">{planError}</p>{/if}
-{/snippet}
-
-<section class="card" aria-labelledby="bal-title">
-  <h2 id="bal-title">{t('ol.each')}</h2>
-  <p class="muted">{t('ol.eachHint', { years: o.horizon_years })}</p>
-  {#if o.hold_everything}
-    <details><summary>{t('ol.seeAnyway')}</summary><p>{o.verdict} {o.reason}</p>{@render table()}</details>
-  {:else}{@render table()}{/if}
-  {#if s.left_out.length}<p class="muted small">{t('ol.leftOut', { names: s.left_out.join(', ') })}</p>{/if}
-  {#if s.bank > 0}
-    <div class="bank">
-      <p class="muted small">{t('pos.bankApart', { amount: whole(s.bank, base) })}</p>
-      {#if o.bank_idea}
-        <p class="small"><strong>{t('ol.bankIdea', { percent: pct(o.bank_idea.part), amount: whole((s.bank * o.bank_idea.part) / 10000, base), name: o.bank_idea.symbol })}</strong> {o.bank_idea.why}</p>
-        <Ask about="bank:{o.bank_idea.symbol}" label={o.bank_idea.symbol} outlook={o} />
-      {/if}
+  {#if long && year && !o.hold_everything}
+    <div>
+      <h3>{t('ol.compareMix')}</h3>
+      <div class="table-wrap">
+        <table class="figures">
+          <thead><tr><th scope="col">{t('ol.yourMoney', { amount: whole(s.total, base) })}</th><th scope="col">{t('ol.asIs')}</th><th scope="col">{t('ol.suggested')}</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">{t('ol.middleIn', { years: o.horizon_years })}</th><td class="num">{whole(long.now.p50, base)}</td><td class="num"><strong>{whole(long.then.p50, base)}</strong></td></tr>
+            <tr><th scope="row">{t('ol.poor')}</th><td class="num">{whole(long.now.p10, base)}</td><td class="num"><strong>{whole(long.then.p10, base)}</strong></td></tr>
+            <tr><th scope="row">{t('ol.badYear')}</th><td class="num">{signed(year.now)}</td><td class="num"><strong>{signed(year.then)}</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted small">{t('ol.workedOut', { cost: money(o.year!.costs.total, base) })}</p>
     </div>
   {/if}
+  {#if s.left_out.length}<p class="muted small">{t('ol.leftOut', { names: s.left_out.join(', ') })}</p>{/if}
 </section>
 
 <div class="two">
@@ -176,17 +192,6 @@
 </div>
 
 <style>
-  .bank {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    border-top: 1px solid var(--line-soft);
-    padding-top: 12px;
-  }
-  .bank p {
-    margin: 0;
-    max-width: 80ch;
-  }
   .hero {
     background: var(--side);
     color: #fff;
@@ -200,9 +205,28 @@
     flex: 3 1 380px;
     min-width: 0;
   }
-  .figures {
-    flex: 2 1 320px;
+  .changes {
+    flex: 2 1 300px;
     min-width: 0;
+  }
+  .changes h3 {
+    font-size: 15px;
+    margin-bottom: 4px;
+  }
+  .changes li {
+    display: block;
+    padding: 9px 0;
+    border-color: #2a3542;
+    color: var(--side-text);
+  }
+  .changes li:first-child {
+    border: 0;
+  }
+  .changes strong {
+    color: #fff;
+  }
+  .hero p.check {
+    margin-top: 12px;
   }
   .hero h2 {
     margin: 8px 0 10px;
@@ -219,28 +243,23 @@
     color: var(--side-text);
     font-size: 13px;
   }
-  .hero th,
-  .hero td {
-    color: #fff;
-    background: none;
-    border-bottom: 1px solid #2a3542;
-    padding: 10px 0 10px 12px;
+  .figures th,
+  .figures td {
     text-align: right;
+  }
+  .figures th:first-child {
+    text-align: left;
+  }
+  .figures tbody th {
     text-transform: none;
     letter-spacing: 0;
     font-size: 14px;
     font-weight: 400;
+    color: var(--ink);
   }
-  .hero th:first-child {
-    text-align: left;
-    padding-left: 0;
-  }
-  .hero thead th {
-    color: var(--side-text);
-    font-size: 13px;
-  }
-  .hero table {
-    margin-bottom: 8px;
+  .decides {
+    max-width: 34ch;
+    line-height: 1.45;
   }
   .card {
     display: flex;
@@ -248,7 +267,7 @@
     gap: 14px;
   }
   h2 {
-    font-size: 18px;
+    font-size: 20px;
   }
   h3 {
     font-size: 17px;
@@ -310,6 +329,7 @@
       color: var(--muted);
     }
     .rows th[scope='row'],
+    .rows td.decides,
     .rows td.right {
       grid-column: 1 / -1;
     }
@@ -330,6 +350,11 @@
   }
   .bars i.now {
     background: var(--field);
+  }
+  .aim {
+    display: block;
+    margin-top: 6px;
+    color: var(--ink-2);
   }
   .sell,
   .warn-text {
@@ -375,18 +400,5 @@
   }
   .small {
     font-size: 13px;
-  }
-  summary {
-    cursor: pointer;
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-    font-weight: 600;
-    color: var(--accent);
-  }
-  details[open] {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
   }
 </style>

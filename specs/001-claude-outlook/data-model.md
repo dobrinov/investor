@@ -4,7 +4,7 @@
 
 ## In the encrypted `.invest` file
 
-`Vault.positioning` gains `outlook`, `simulations`, `instructions`, `log` and `consent`. `Vault.positioning.costs` maps a symbol to its yearly cost in bp, with an optional page and date.
+`Vault.positioning` gains `outlook`, `simulations`, `instructions`, `log` and `consent`. `Vault.positioning.monthly` is what the person adds each month; the plan's monthly investing amount is used until it is set. `Vault.positioning.costs` maps a symbol to its yearly cost in bp, with an optional page and date.
 
 ### Outlook
 
@@ -20,6 +20,10 @@
 | `notes` | list of `{id, kind: warning or idea, text, symbols, findings}` | |
 | `bank_idea` | `{symbol, name, part, why}` | at most one, for part of the money in bank accounts |
 | `bank_apart` | yes or no | missing in files from 0.20.0, whose shares are converted when opened |
+| `ahead_short`, `ahead_long` | `{title, text}` | since 0.21.0 |
+| `drivers` | list of `{id, title, why, act, from_year, to_year, findings, outcomes}` | 2 to 6, within the period; outcomes as for a date, with effects over the whole period |
+| `suggestions[].aim` | bp, may be missing | where money added each month should bring the share, without sales; aims add up to 10000 |
+| `changes`, `since` | list of `{direction, text}`, date | what differs from the outlook of that date |
 | `talks` | list of `{about, question, answer, made}` | newest 50 kept |
 | `basis` | text | fingerprint of holdings and shares, used to mark it out of date |
 | `model`, `instructions` | text | |
@@ -45,7 +49,7 @@
 
 ### WatchDate
 
-`id`, `date`, `what`, `finding`, `outcomes` (2 to 4 of `{text, chance, effects, on_mix}`). Chances add up to 10000. `effects` is a list of `{symbol, direction: helps or hurts, size: small, medium or large}`. `on_mix` is worked out by the core.
+`id`, `date`, `what`, `finding`, `act` (what to do about it), `outcomes` (2 to 4 of `{text, chance, effects, on_mix}`). Chances add up to 10000. `effects` is a list of `{symbol, direction: helps or hurts, size: small, medium or large}`. `on_mix` is worked out by the core.
 
 ### Prediction
 

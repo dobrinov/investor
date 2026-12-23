@@ -2,6 +2,7 @@
 // request, decides whether it may read the web, checks each answer and does
 // all arithmetic; this file only carries text to Claude Code and back.
 import { askClaudeCode, claudeCodeModel, stopClaudeCode } from './assistant.svelte'
+import { whole } from './format'
 import { i18n, t } from './i18n.svelte'
 import { app } from './state.svelte'
 
@@ -20,6 +21,8 @@ export interface View {
   steps: Step[]
   little_data: number
   chance: number
+  /** What it depends on most; empty before 0.21.0. */
+  decides?: string
 }
 export type Action = 'hold' | 'sell_part' | 'sell_all' | 'buy_more'
 export interface Suggestion {
@@ -29,6 +32,8 @@ export interface Suggestion {
   new: boolean
   share_now: number
   share_suggested: number
+  /** Where money added each month should bring it. */
+  aim?: number
   action: Action
   short?: View
   long?: View
@@ -43,12 +48,30 @@ export interface Finding {
   url: string
   read_on: string
 }
+export interface Outcome {
+  text: string
+  chance: number
+  effects: { symbol: string; direction: 'helps' | 'hurts'; size: 'small' | 'medium' | 'large' }[]
+  on_mix: number
+}
 export interface WatchDate {
   date: string
   what: string
   finding: string
   why: string
-  outcomes: { text: string; chance: number; effects: { symbol: string; direction: 'helps' | 'hurts'; size: 'small' | 'medium' | 'large' }[]; on_mix: number }[]
+  act?: string
+  outcomes: Outcome[]
+}
+/** Something without a fixed day that decides how the whole period goes. */
+export interface Driver {
+  id: string
+  title: string
+  why: string
+  act: string
+  from_year: number
+  to_year: number
+  findings: string[]
+  outcomes: Outcome[]
 }
 export interface Prediction extends View {
   id: string
@@ -107,6 +130,11 @@ export interface Outlook {
   notes: Notice[]
   /** Something to do with part of the money in bank accounts. */
   bank_idea?: { symbol: string; name: string; part: number; why: string }
+  ahead_short?: { title: string; text: string }
+  ahead_long?: { title: string; text: string }
+  drivers?: Driver[]
+  changes?: { direction: 'better' | 'worse' | 'same'; text: string }[]
+  since?: string
   talks: Talk[]
   stale: boolean
   hold_everything: boolean
@@ -157,6 +185,10 @@ export interface OutlookState {
   left_out: string[]
   /** Money in bank accounts, which no share includes. */
   bank: number
+  /** Added each month, in the base currency. */
+  monthly: number
+  /** Where the next months' money goes, and the mix after it. */
+  next: { months: { month: string; symbol: string; amount: number }[]; after: { symbol: string; share: number }[] } | null
   outlook: Outlook | null
   horizons: number[]
   simulations: Simulation[]
@@ -397,6 +429,15 @@ export function points(bp: number): string {
 }
 export const nameOf = (symbol: string): string => symbol || t('pos.cash')
 export const kindName = (kind: string): string => t(`pos.kind.${kind}` as 'pos.kind.cash')
+/** Always in months, for a period named beside one in years. */
+export const inMonths = (months: number): string => new Intl.NumberFormat(i18n.lang, { style: 'unit', unit: 'month', unitDisplay: 'long' }).format(months)
+/** An effect on the whole mix as signed money, no more exact than it is. */
+export function effect(bp: number, of: number, currency: string): string {
+  const x = Math.abs(bp / 10000) * of
+  const step = x >= 10000 ? 1000 : x >= 1000 ? 100 : 10
+  const n = Math.round(x / step) * step
+  return `${n === 0 ? '' : bp < 0 ? '−' : '+'}${whole(n, currency)}`
+}
 export function period(months: number): string {
   const years = months >= 12
   return new Intl.NumberFormat(i18n.lang, { style: 'unit', unit: years ? 'year' : 'month', unitDisplay: 'long' }).format(years ? months / 12 : months)

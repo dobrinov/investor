@@ -44,10 +44,16 @@ function standIn(options: { bytes: number[] | null; days: string[] }): void {
       return {
         verdict: 'Hold most of it and put spare cash to work.',
         reason: 'Time is on your side.',
+        ahead: { short: { title: 'A bumpy year.', text: 'Rates decide most of it.' }, long: { title: 'Time helps you.', text: 'Staying invested matters most.' } },
+        changes: [{ direction: 'worse', text: 'Rates may rise again.' }],
+        drivers: [
+          { title: 'Rates stay high', why: 'Bonds pay more.', act: 'Keep buying bonds.', from_year: 1, to_year: 3, findings: ['f1'], outcomes: [{ text: 'Stay high', chance: 50, effects: [{ symbol: 'VWCE', direction: 'hurts', size: 'small' }] }, { text: 'Come down', chance: 50, effects: [{ symbol: 'VWCE', direction: 'helps', size: 'small' }] }] },
+          { title: 'A deep fall in shares', why: 'Common over the years.', act: 'Do not sell.', from_year: 0, to_year: 3, outcomes: [{ text: 'Happens', chance: 60, effects: [{ symbol: 'VWCE', direction: 'hurts', size: 'large' }] }, { text: 'Does not', chance: 40, effects: [] }] },
+        ],
         parts: 3,
         suggestions: [...known.holdings.map((h) => row(h.symbol, h.symbol ? h.share : Math.round((h.share - moved) * 100) / 100)), row('XEON', moved)],
         dates: [
-          { finding: 'f1', what: 'Rate decision', why: 'Bonds follow it.', outcomes: [{ text: 'Rates rise', chance: 80, effects: [{ symbol: 'AGGH', direction: 'hurts', size: 'medium' }] }, { text: 'No change', chance: 20, effects: [] }] },
+          { finding: 'f1', what: 'Rate decision', why: 'Bonds follow it.', act: 'Nothing on the day.', outcomes: [{ text: 'Rates rise', chance: 80, effects: [{ symbol: 'AGGH', direction: 'hurts', size: 'medium' }] }, { text: 'No change', chance: 20, effects: [] }] },
           { finding: 'f3', what: 'A date nobody can check', outcomes: [{ text: 'Yes', chance: 50, effects: [] }, { text: 'No', chance: 50, effects: [] }] },
         ].slice(0, 1),
         predictions: [1, 2, 3, 4, 5].map(prediction),
@@ -159,11 +165,52 @@ test('an outlook asks first, sends no amounts, judges everything and becomes a p
   await page.getByRole('button', { name: 'Add the changes to my plan' }).click()
   await expect(page.getByText('Added to your plan: XEON. Nothing is ordered.')).toBeVisible()
 
-  await tab(page, "What's coming")
-  await expect(page.getByRole('row', { name: /Rates rise/ })).toContainText('Hurts')
-  await expect(page.getByText('A date without a page.')).toHaveCount(0)
+  await tab(page, 'Track record')
   await page.getByRole('button', { name: /above 3%/ }).click()
   await expect(page.getByText('Lower inflation.')).toBeVisible()
+})
+
+test('each period shows its own chart and points, and new money has a place to go', async ({ page }) => {
+  await desktop(page)
+  await page.goto('/app/#example/positioning')
+  await page.getByRole('radio', { name: '10 years' }).check()
+  await outlook(page)
+  const ahead = page.getByRole('region', { name: 'How your money could look' })
+  await expect(ahead).toContainText('A bumpy year.')
+  await expect(ahead.getByRole('listitem')).toHaveCount(1)
+  await expect(ahead.getByRole('listitem')).toContainText('Nothing on the day.')
+  await expect(ahead.getByRole('listitem')).toContainText(/Rates rise\s*−€/)
+  await expect(ahead).not.toContainText('A date without a page.')
+  await ahead.getByText('What it does to each holding').click()
+  await expect(ahead.getByText('hurts, somewhat')).toBeVisible()
+  await expect(page.getByText('Since the outlook of')).toHaveCount(0)
+
+  await ahead.getByRole('button', { name: '10 years' }).click()
+  await expect(ahead).toContainText('Time helps you.')
+  await expect(ahead.getByRole('listitem')).toHaveCount(2)
+  await ahead.getByRole('button', { name: /^\d\. A deep fall/ }).click()
+  await expect(ahead.getByRole('button', { name: /^\d\. A deep fall/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: 'What you hold, over 10 years' })).toBeVisible()
+
+  // The amount is typed here, stays here, and moves both the chart and the plan.
+  const next = page.getByRole('region', { name: 'Your next investment' })
+  const middle = ahead.locator('.end strong').nth(1)
+  await next.getByLabel('I add each month').fill('250')
+  await page.keyboard.press('Tab')
+  await expect(next.getByText(/: put €250 into XEON\.$/)).toBeVisible()
+  await expect(next.getByRole('listitem')).toHaveCount(6)
+  const counted = (await middle.textContent())!
+  await ahead.getByRole('checkbox', { name: /€250/ }).uncheck()
+  await expect(middle).not.toHaveText(counted)
+  await next.getByRole('button', { name: 'Add this to my plan' }).click()
+  await expect(next.getByText('Added to your plan: XEON. Nothing is ordered.')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Ask for a new outlook' }).click()
+  await page.getByRole('button', { name: 'Ask Claude', exact: true }).click()
+  await expect(page.getByText('Rates may rise again.')).toBeVisible()
+  const last = (await stand(page)).asked.at(-1)!
+  expect(last.prompt).toContain('"adds_money_monthly":true')
+  expect(last.prompt).not.toMatch(/\b250\b/)
 })
 
 test('a refused answer is tried once more, and stopping keeps the outlook', async ({ page }) => {
@@ -198,7 +245,7 @@ test('a new outlook can be asked for from any tab, and Claude Code set up from h
   await desktop(page)
   await page.goto('/app/#example/positioning')
   await outlook(page)
-  for (const name of ["What's coming", 'Simulations', 'Track record', 'Conditions', 'Outlook']) {
+  for (const name of ['Simulations', 'Track record', 'Conditions', 'Outlook']) {
     await tab(page, name)
     await expect(page.getByRole('button', { name: 'Ask for a new outlook' })).toBeVisible()
   }

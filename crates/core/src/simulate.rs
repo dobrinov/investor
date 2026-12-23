@@ -269,6 +269,13 @@ pub fn run(v: &Vault, s: &Simulation, pack: Option<&JurisdictionPack>, today: Na
 
 /// As `run`, over any number of months (an outlook may look 20 years ahead).
 pub fn run_for(v: &Vault, s: &Simulation, months: u32, pack: Option<&JurisdictionPack>, today: NaiveDate) -> Result<Value> {
+    run_adding(v, s, months, 0.0, &s.shares, pack, today)
+}
+
+/// As `run_for`, with `monthly` in today's prices added each month and spread
+/// by `aims` in both mixes. Its order fees and price gap come off it and are
+/// not in `costs`.
+pub fn run_adding(v: &Vault, s: &Simulation, months: u32, monthly: f64, aims: &BTreeMap<String, u16>, pack: Option<&JurisdictionPack>, today: NaiveDate) -> Result<Value> {
     let held = positioning::counted(v);
     let total: f64 = held.iter().map(|h| h.value).sum();
     if total <= 0.0 {
@@ -284,7 +291,8 @@ pub fn run_for(v: &Vault, s: &Simulation, months: u32, pack: Option<&Jurisdictio
     while let Some(&t) = times.last().filter(|t| **t < months) {
         times.push((t + if t < 24 { 1 } else { 3 }).min(months));
     }
-    let every = (months / 12).max(1);
+    // Beyond two years only every third month exists, so mark whole years.
+    let every = if months >= 120 { 12 } else { (months / 12).max(1) };
     let marks: Vec<usize> = (0..times.len()).filter(|i| times[*i] % every == 0 || *i + 1 == times.len()).collect();
 
     // When each condition happens and what it does to each asset.
@@ -329,6 +337,9 @@ pub fn run_for(v: &Vault, s: &Simulation, months: u32, pack: Option<&Jurisdictio
     }
     purse -= start_cost;
 
+    // What each unit of added money buys.
+    let wanted: Vec<f64> = list.iter().map(|a| f64::from(aims.get(&a.symbol).copied().unwrap_or(0)) / 10_000.0).collect();
+
     let mut rng = Rng(SEED);
     let mut kept: [Vec<Vec<f64>>; 4] = std::array::from_fn(|_| vec![Vec::with_capacity(PATHS); marks.len()]);
     let mut funds = 0.0;
@@ -372,6 +383,15 @@ pub fn run_for(v: &Vault, s: &Simulation, months: u32, pack: Option<&Jurisdictio
                         for (x, k) in mix.iter_mut().zip(if yes { &e.yes } else { &e.no }) {
                             *x *= k;
                         }
+                    }
+                }
+            }
+            if step > 0 && monthly > 0.0 {
+                let gone = f64::from(t - times[step - 1]);
+                let added = gone * (monthly * (1.0 + INFLATION).powf(f64::from(*t) / 12.0) - commission).max(0.0) / (1.0 + gap);
+                for (m, (mix, purse)) in mixes.iter_mut().enumerate() {
+                    for (i, w) in wanted.iter().enumerate() {
+                        if m % 2 == 0 && Some(i) == cash { *purse += added * w } else { mix[i] += added * w }
                     }
                 }
             }
@@ -420,6 +440,7 @@ pub fn run_for(v: &Vault, s: &Simulation, months: u32, pack: Option<&Jurisdictio
     Ok(json!({
         "start": cents(total),
         "months": months,
+        "monthly": cents(monthly),
         "bands": mine,
         "unchanged": unchanged,
         "same": !changed,

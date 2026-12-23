@@ -3,6 +3,15 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.21.0 — 2026-12-23
+
+- The outlook shows the next 12 months and your whole period each on its own, with a switch between them: Claude's view of that period, a chart of good, middle and poor results, and the points that could change it, numbered on the chart. For the next 12 months these are the coming dates; for the longer period, the things that decide it, such as rates, profits or a deep fall in shares. Each has its chances, what it could do to your money and what to do about it.
+- Your next investment: enter what you add each month and see where the next amount should go, and the five after it. It goes to whatever is furthest below its suggested share, so nothing has to be sold. Claude gives each holding a share to reach now and, when you add money, one to aim for with it. It starts from the monthly investing amount in your plan. Add the next purchase to your plan in one click. The chart can count the money you add.
+- The outlook says what got better or worse since the last one, and when the next check is worth doing.
+- When the changes are not worth their costs, the reasons, chances and dates are still in plain view instead of behind a link.
+- What's coming is no longer a tab: its dates are on the 12-month chart and its predictions on Track record.
+- Claude is also sent your last outlook, to compare with, and whether you add money each month (yes or no, never the amount). As this is new on the list of what is sent, you are asked to agree once more. Ask for a new outlook to see the points for the longer period.
+
 ## 0.20.1 — 2026-12-23
 
 - Money in bank accounts no longer counts in your mix on Positioning: not in Claude's outlook, simulations, conditions, suggested moves or Try changes. A large bank balance used to outweigh the holdings. It is named below the mix, and an outlook can add one idea for part of it. Cash waiting at a broker still counts.

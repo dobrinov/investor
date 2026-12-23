@@ -56,6 +56,9 @@ pub struct Positioning {
     /// Yearly cost of funds, by symbol.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub costs: BTreeMap<String, FundCost>,
+    /// Added each month; the plan's amount is used until it is set here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly: Option<Decimal>,
 }
 
 impl Positioning {
