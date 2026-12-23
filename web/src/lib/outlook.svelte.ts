@@ -105,6 +105,8 @@ export interface Outlook {
   dates: WatchDate[]
   predictions: Prediction[]
   notes: Notice[]
+  /** Something to do with part of the money in bank accounts. */
+  bank_idea?: { symbol: string; name: string; part: number; why: string }
   talks: Talk[]
   stale: boolean
   hold_everything: boolean
@@ -153,6 +155,8 @@ export interface OutlookState {
   total: number
   holdings: HeldShare[]
   left_out: string[]
+  /** Money in bank accounts, which no share includes. */
+  bank: number
   outlook: Outlook | null
   horizons: number[]
   simulations: Simulation[]

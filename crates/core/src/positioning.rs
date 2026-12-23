@@ -21,7 +21,7 @@ use crate::outlook::{InstructionVersion, Outlook, Pick};
 use crate::plan::to_f64;
 use crate::simulate::Simulation;
 use crate::vault::Vault;
-use crate::{Error, Result, metal, prices, private, whatif};
+use crate::{Error, Result, Money, metal, prices, private, reports};
 
 /// The forces, in the order of every level array here.
 pub const FORCES: [&str; 6] = ["growth", "inflation", "real_rates", "stress", "dollar", "printing"];
@@ -287,8 +287,55 @@ pub(crate) struct Holding {
     pub priced: bool,
 }
 
+/// Cash in the base currency at today's rates: what waits at brokers, which
+/// is part of the mix, and what is in bank accounts. Money at a bank is a
+/// reserve rather than a position and would outweigh the rest, so it is kept
+/// apart and only named beside the mix.
+pub(crate) fn cash(v: &Vault) -> (f64, f64) {
+    let (mut brokers, mut banks) = (Decimal::ZERO, Decimal::ZERO);
+    for c in reports::cash(&v.ledger) {
+        let value = v.prices.to_base(&Money::new(c.amount, c.currency.clone()), &v.ledger.base_currency).unwrap_or(c.booked);
+        *if v.banks.iter().any(|b| b.id == c.broker) { &mut banks } else { &mut brokers } += value;
+    }
+    (to_f64(brokers).max(0.0), to_f64(banks).max(0.0))
+}
+
+/// Brings what was saved when bank money still counted as cash in the mix to
+/// shares without it, once.
+pub(crate) fn set_bank_apart(v: &mut Vault) {
+    let old = v.positioning.outlook.iter().any(|o| !o.bank_apart) || v.positioning.simulations.iter().any(|s| !s.bank_apart);
+    if !old {
+        return;
+    }
+    let bank = cash(v).1;
+    let positions: f64 = counted(v).iter().map(|h| h.value).sum();
+    let part = if bank > 0.0 { bank / (bank + positions) * 10_000.0 } else { 0.0 };
+    let without = |shares: &BTreeMap<String, u16>| -> BTreeMap<String, u16> {
+        let left: Vec<f64> = shares.iter().map(|(s, x)| if s.is_empty() { (f64::from(*x) - part).max(0.0) } else { f64::from(*x) }).collect();
+        if part <= 0.0 || left.iter().sum::<f64>() <= 0.0 { shares.clone() } else { shares.keys().cloned().zip(whole(&left)).collect() }
+    };
+    if let Some(o) = v.positioning.outlook.as_mut().filter(|o| !o.bank_apart) {
+        let now = without(&o.suggestions.iter().map(|s| (s.symbol.clone(), s.share_now)).collect());
+        let suggested = without(&o.suggestions.iter().map(|s| (s.symbol.clone(), s.share_suggested)).collect());
+        for s in &mut o.suggestions {
+            (s.share_now, s.share_suggested) = (now[&s.symbol], suggested[&s.symbol]);
+            s.action = crate::outlook::action(s.share_now, s.share_suggested);
+        }
+        o.suggestions.retain(|s| !s.symbol.is_empty() || s.share_now + s.share_suggested > 0);
+        if part > 0.0 {
+            // Its words were written for the other mix: shown as out of date.
+            o.basis = String::new();
+        }
+        o.bank_apart = true;
+    }
+    for s in v.positioning.simulations.iter_mut().filter(|s| !s.bank_apart) {
+        s.shares = without(&s.shares);
+        s.bank_apart = true;
+    }
+}
+
 /// What an outlook and a simulation work with: everything with a price and
-/// a kind, and cash.
+/// a kind, and cash at brokers.
 pub(crate) fn counted(v: &Vault) -> Vec<Holding> {
     holdings(v).into_iter().filter(|h| h.kind.is_some() && h.priced && h.value > 0.0).collect()
 }
@@ -296,19 +343,23 @@ pub(crate) fn counted(v: &Vault) -> Vec<Holding> {
 /// Each holding's share in hundredths of a percent, adding up to exactly
 /// 10000: what rounding leaves goes to the largest remainders.
 pub(crate) fn shares(held: &[Holding]) -> BTreeMap<String, u16> {
-    let total: f64 = held.iter().map(|h| h.value).sum();
+    held.iter().map(|h| h.symbol.clone()).zip(whole(&held.iter().map(|h| h.value).collect::<Vec<_>>())).collect()
+}
+
+fn whole(values: &[f64]) -> Vec<u16> {
+    let total: f64 = values.iter().sum();
     if total <= 0.0 {
-        return BTreeMap::new();
+        return vec![];
     }
-    let exact: Vec<f64> = held.iter().map(|h| h.value / total * 10_000.0).collect();
+    let exact: Vec<f64> = values.iter().map(|x| x / total * 10_000.0).collect();
     let mut out: Vec<u16> = exact.iter().map(|x| x.floor() as u16).collect();
-    let mut order: Vec<usize> = (0..held.len()).collect();
+    let mut order: Vec<usize> = (0..values.len()).collect();
     order.sort_by(|a, b| (exact[*b] - exact[*b].floor()).total_cmp(&(exact[*a] - exact[*a].floor())));
     let short = 10_000 - out.iter().map(|x| u32::from(*x)).sum::<u32>();
     for i in order.into_iter().cycle().take(short as usize) {
         out[i] += 1;
     }
-    held.iter().zip(out).map(|(h, s)| (h.symbol.clone(), s)).collect()
+    out
 }
 
 /// A mark of what is held, that changes with a purchase or sale but not
@@ -352,7 +403,7 @@ pub(crate) fn holdings(v: &Vault) -> Vec<Holding> {
         }
     }
     let mut out: Vec<Holding> = by_symbol.into_values().map(|(h, _)| h).collect();
-    let (cash, _) = whatif::starting_point(&v.ledger, &v.prices);
+    let (cash, _) = cash(v);
     if cash > 0.0 {
         out.push(Holding { symbol: String::new(), name: String::new(), broker: String::new(), kind: Some("cash".into()), guessed: false, single: false, value: cash, priced: true });
     }
@@ -378,9 +429,9 @@ fn worst(parts: &[(String, f64)]) -> (&'static str, f64) {
 }
 
 /// The mix after buying more or selling some of what is held. Purchases are
-/// paid from the sales, then from cash, and the rest is new money; what sales
-/// leave over goes to cash.
-fn attempt(held: &[&Holding], changes: &BTreeMap<String, f64>, x: &[f64; 6]) -> Result<Value> {
+/// paid from the sales, then from cash at brokers, then from bank accounts,
+/// and the rest is new money; what sales leave over goes to cash.
+fn attempt(held: &[&Holding], bank: f64, changes: &BTreeMap<String, f64>, x: &[f64; 6]) -> Result<Value> {
     if let Some(symbol) = changes.keys().find(|s| s.is_empty() || !held.iter().any(|h| h.symbol == **s)) {
         return Err(Error::user("positioning.notHeld").arg("symbol", symbol));
     }
@@ -398,6 +449,7 @@ fn attempt(held: &[&Holding], changes: &BTreeMap<String, f64>, x: &[f64; 6]) -> 
         after.push((&h.symbol, h.kind.as_deref().unwrap_or(""), h.value + change));
     }
     let from_cash = net.min(cash);
+    let from_bank = (net - from_cash).min(bank);
     after.push(("", "cash", cash - from_cash));
     let parts: Vec<(String, f64)> = after.iter().map(|(_, k, w)| ((*k).to_owned(), *w)).collect();
     let total: f64 = parts.iter().map(|p| p.1).sum();
@@ -405,7 +457,8 @@ fn attempt(held: &[&Holding], changes: &BTreeMap<String, f64>, x: &[f64; 6]) -> 
         "total": round(total),
         "fit": round(mix(&parts, x)),
         "from_cash": round(from_cash),
-        "new_money": round(net - from_cash),
+        "from_bank": round(from_bank),
+        "new_money": round(net - from_cash - from_bank),
         "holdings": after.iter().map(|(s, _, w)| json!({ "symbol": s, "value": round(*w), "share": round(if total > 0.0 { w / total * 100.0 } else { 0.0 }) })).collect::<Vec<_>>(),
         "regimes": REGIMES.iter().map(|(id, rx)| json!({ "id": id, "fit": round(mix(&parts, rx)) })).collect::<Vec<_>>(),
         "weakest": worst(&parts).0,
@@ -425,6 +478,7 @@ pub fn analyse(v: &Vault, regime: Option<&str>, given: Option<[f64; 6]>, share: 
         _ => reading.map(levels).unwrap_or([0.0; 6]),
     };
     let all = holdings(v);
+    let bank = cash(v).1;
     let counted: Vec<&Holding> = all.iter().filter(|h| h.kind.is_some()).collect();
     let parts: Vec<(String, f64)> = counted.iter().map(|h| (h.kind.clone().unwrap_or_default(), h.value)).collect();
     let total: f64 = parts.iter().map(|p| p.1).sum();
@@ -434,7 +488,7 @@ pub fn analyse(v: &Vault, regime: Option<&str>, given: Option<[f64; 6]>, share: 
     let (weak, weak_fit) = worst(&parts);
     let weak_x = REGIMES.iter().find(|r| r.0 == weak).map(|r| r.1).unwrap_or([0.0; 6]);
 
-    let tried = (!changes.is_empty()).then(|| attempt(&counted, changes, &x)).transpose()?;
+    let tried = (!changes.is_empty()).then(|| attempt(&counted, bank, changes, &x)).transpose()?;
 
     // Moves: sell part of one holding, buy one kind.
     let step = if total < 20_000.0 { 100.0 } else { 500.0 };
@@ -497,6 +551,7 @@ pub fn analyse(v: &Vault, regime: Option<&str>, given: Option<[f64; 6]>, share: 
         "holdings": counted.iter().map(|h| json!({ "symbol": h.symbol, "name": h.name, "broker": h.broker, "kind": h.kind, "guessed": h.guessed, "value": round(h.value), "share": round(if total > 0.0 { h.value / total * 100.0 } else { 0.0 }), "fit": round(fit(h.kind.as_deref().unwrap_or(""), &x)) })).collect::<Vec<_>>(),
         "unclassified": all.iter().filter(|h| h.kind.is_none()).map(|h| json!({ "symbol": h.symbol, "name": h.name, "value": round(h.value) })).collect::<Vec<_>>(),
         "left_out": left_out,
+        "bank": round(bank),
         "regimes": regimes.iter().map(|(id, f)| json!({ "id": id, "fit": round(*f), "levels": REGIMES.iter().find(|r| r.0 == *id).map(|r| r.1) })).collect::<Vec<_>>(),
         "best": best,
         "weakest": weak,
@@ -504,7 +559,7 @@ pub fn analyse(v: &Vault, regime: Option<&str>, given: Option<[f64; 6]>, share: 
         "step": step,
         "tried": tried,
         "kinds": KINDS.iter().map(|k| k.0).collect::<Vec<_>>(),
-        "note": "Fit is a rule of thumb from -3 (poor) to +3 (strong): each kind's sensitivity to the six forces times the conditions, plus a small long-run return term; the mix is weighted by value. Sensitivities are judgement, not fitted to data, and ignore valuations. Private holdings are left out.",
+        "note": "Fit is a rule of thumb from -3 (poor) to +3 (strong): each kind's sensitivity to the six forces times the conditions, plus a small long-run return term; the mix is weighted by value. Sensitivities are judgement, not fitted to data, and ignore valuations. Private holdings are left out, and so is money in bank accounts (`bank`): it is a reserve, not a position.",
     }))
 }
 
@@ -542,17 +597,42 @@ mod tests {
         assert_eq!(t["from_cash"], -1000.0);
         assert!(t["fit"].as_f64() > now["fit"].as_f64());
 
-        // More than the cash there is needs new money.
+        // More than the cash at brokers comes from the bank, then from new money.
+        let bank = now["bank"].as_f64().unwrap();
+        assert!(bank > 1000.0);
         let t = run(&[("VWCE", cash + 500.0)]).unwrap()["tried"].clone();
+        assert_eq!((of(&t["holdings"], ""), t["from_bank"].as_f64(), t["new_money"].as_f64()), (0.0, Some(500.0), Some(0.0)));
+        let t = run(&[("VWCE", cash + bank + 500.0)]).unwrap()["tried"].clone();
         assert_eq!(of(&t["holdings"], ""), 0.0);
         assert!((t["new_money"].as_f64().unwrap() - 500.0).abs() < 0.02);
-        assert!((t["total"].as_f64().unwrap() - total - 500.0).abs() < 0.02);
+        assert!((t["total"].as_f64().unwrap() - total - bank - 500.0).abs() < 0.02);
 
         // No more can be sold than is held, and only what is held can change.
         let t = run(&[("VWCE", -1e9)]).unwrap()["tried"].clone();
         assert_eq!(of(&t["holdings"], "VWCE"), 0.0);
         assert!((t["total"].as_f64().unwrap() - total).abs() < 0.02);
         assert!(run(&[("NOPE", 1.0)]).is_err());
+    }
+
+    #[test]
+    fn money_in_bank_accounts_does_not_move_the_mix() {
+        let day = NaiveDate::from_ymd_opt(2026, 10, 25).unwrap();
+        let mut v = crate::example::vault(day, "en").unwrap();
+        let all = crate::whatif::starting_point(&v.ledger, &v.prices).0;
+        let (brokers, bank) = cash(&v);
+        assert!(bank > 0.0 && (brokers + bank - all).abs() < 0.01);
+        let run = |v: &Vault| analyse(v, Some("recession"), None, 5.0, &BTreeMap::new(), day).unwrap();
+        let before = run(&v);
+        let account = crate::bank::NewAccount {
+            name: "More".into(), currency: v.ledger.base_currency.clone(),
+            balance: crate::bank::BalanceInput { entry_id: "more".into(), date: day, balance: Decimal::from(500_000), fx_rate: None },
+        };
+        crate::bank::add(&mut v, &account).unwrap();
+        let after = run(&v);
+        assert!((after["bank"].as_f64().unwrap() - before["bank"].as_f64().unwrap() - 500_000.0).abs() < 0.02);
+        for key in ["total", "fit", "holdings", "regimes", "weakest", "moves"] {
+            assert_eq!(before[key], after[key], "{key}");
+        }
     }
 
     #[test]

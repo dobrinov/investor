@@ -35,7 +35,7 @@ function standIn(options: { bytes: number[] | null; days: string[] }): void {
       }
     }
     if (a.prompt.includes('"verdict": "…"')) {
-      const known = JSON.parse(/\("" is cash\): (\{.*\})\n/.exec(a.prompt)![1]) as { holdings: { symbol: string; share: number }[] }
+      const known = JSON.parse(/\("" is cash at a broker\): (\{.*\})\n/.exec(a.prompt)![1]) as { holdings: { symbol: string; share: number }[] }
       const other = (s: string) => [{ symbol: s === 'VWCE' ? 'AGGH' : 'VWCE', why: 'They do not move together.' }]
       const cash = known.holdings.find((h) => h.symbol === '')!.share
       const moved = Math.floor(cash / 2)
@@ -52,6 +52,7 @@ function standIn(options: { bytes: number[] | null; days: string[] }): void {
         ].slice(0, 1),
         predictions: [1, 2, 3, 4, 5].map(prediction),
         notes: [{ kind: 'warning', title: 'Cash loses to inflation', text: 'It earns nothing.', symbols: [''], findings: [] }, { kind: 'idea', title: 'Overnight fund', text: 'It earns interest.', symbols: ['XEON'], findings: ['f2'] }],
+        bank_idea: { symbol: 'XEON', percent: 20, why: 'It pays interest and is easy to sell.' },
       }
     }
     if (a.prompt.includes('"simulations": [{')) {
@@ -149,6 +150,9 @@ test('an outlook asks first, sends no amounts, judges everything and becomes a p
   const row = page.getByRole('row', { name: /^XEON/ })
   await expect(row).toContainText('Not held yet')
   await expect(row).toContainText('€')
+  // Money at the bank is named apart, with one idea for part of it.
+  await expect(page.getByText(/^Money in bank accounts is a reserve/)).toContainText('€')
+  await expect(page.getByText(/^An idea for about 20% of it/)).toContainText('XEON')
   await page.getByRole('button', { name: 'Why: VWCE' }).click()
   await expect(page.getByRole('heading', { name: 'VWCE: Hold' })).toBeVisible()
   await expect(page.getByText('Rates are rising').first()).toBeVisible()

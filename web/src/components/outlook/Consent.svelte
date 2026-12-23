@@ -28,6 +28,7 @@
       <p>{t('ol.sent.adviseWhy')}</p>
       <ul>
         <li><span>{t('ol.sent.shares')}</span>{#if x}<span>{x.symbol} {pct(x.share, 1)}…</span>{/if}</li>
+        <li><span>{t('ol.sent.bank')}</span><span>{s.bank > 0 && s.total > 0 ? `${Math.round((s.bank / s.total) * 100)}%` : t('ol.none')}</span></li>
         <li><span>{t('ol.sent.bought')}</span>{#if x?.bought}<span>{x.symbol} {date(x.bought)}…</span>{/if}</li>
         <li><span>{t('ol.sent.gain')}</span>{#if x?.gain != null}<span>{x.symbol} {x.gain > 0 ? '+' : ''}{x.gain}%…</span>{/if}</li>
         <li><span>{t('ol.sent.period')}</span><span>{period(years * 12)}</span></li>

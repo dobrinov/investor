@@ -148,7 +148,7 @@ The person sees which predictions came true, whether things given 70% happen abo
 - **An older version of the app opens and saves the file**: outlooks, simulations and settings from this feature are lost, but the books are not. The release notes say so.
 - **The log was edited by hand or has a damaged line**: readable entries still load, and the number skipped is shown.
 - **The file has never been saved**: the log starts after the first save, and the person is told.
-- **Portfolio is empty or only cash**: no outlook is offered. A simulation can still start from cash.
+- **Portfolio is empty or only cash**: no outlook is offered. A simulation can still start from cash at a broker.
 
 ## Requirements *(mandatory)*
 
@@ -167,7 +167,7 @@ The person sees which predictions came true, whether things given 70% happen abo
 **Balance advice**
 
 - **FR-008**: The outlook MUST give one verdict on the whole portfolio before any single holding.
-- **FR-009**: Each holding and cash MUST have today's share, a suggested share and one of hold, sell part, sell all or buy more. Suggested shares MUST add up to 100%. An outlook MAY also suggest buying a security not held, if the reading step found it and gives its page.
+- **FR-009**: Money in bank accounts MUST NOT count in any share, fit, simulation or judgement, as it would outweigh the holdings. It is named beside them, and an outlook MAY give one idea for part of it. Each holding and cash at brokers MUST have today's share, a suggested share and one of hold, sell part, sell all or buy more. Suggested shares MUST add up to 100%. An outlook MAY also suggest buying a security not held, if the reading step found it and gives its page.
 - **FR-010**: Each suggestion MUST give a 12-month view and a view for the chosen period, each with a chance, the history it rests on and its reasons.
 - **FR-011**: Each suggestion MUST take into account time held, estimated costs of the change and at least one relation to the rest of the portfolio.
 - **FR-012**: Chances MUST be moved towards even as the amount of independent history falls, by one rule applied by the app and shown to the person.

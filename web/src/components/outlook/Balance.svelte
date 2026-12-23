@@ -143,6 +143,15 @@
     <details><summary>{t('ol.seeAnyway')}</summary><p>{o.verdict} {o.reason}</p>{@render table()}</details>
   {:else}{@render table()}{/if}
   {#if s.left_out.length}<p class="muted small">{t('ol.leftOut', { names: s.left_out.join(', ') })}</p>{/if}
+  {#if s.bank > 0}
+    <div class="bank">
+      <p class="muted small">{t('pos.bankApart', { amount: whole(s.bank, base) })}</p>
+      {#if o.bank_idea}
+        <p class="small"><strong>{t('ol.bankIdea', { percent: pct(o.bank_idea.part), amount: whole((s.bank * o.bank_idea.part) / 10000, base), name: o.bank_idea.symbol })}</strong> {o.bank_idea.why}</p>
+        <Ask about="bank:{o.bank_idea.symbol}" label={o.bank_idea.symbol} outlook={o} />
+      {/if}
+    </div>
+  {/if}
 </section>
 
 <div class="two">
@@ -167,6 +176,17 @@
 </div>
 
 <style>
+  .bank {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px solid var(--line-soft);
+    padding-top: 12px;
+  }
+  .bank p {
+    margin: 0;
+    max-width: 80ch;
+  }
   .hero {
     background: var(--side);
     color: #fff;

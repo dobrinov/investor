@@ -33,6 +33,8 @@ export interface Analysis {
   holdings: PositionedHolding[]
   unclassified: { symbol: string; name: string; value: number }[]
   left_out: { name: string; value: number }[]
+  /** Money in bank accounts, which is not part of the mix. */
+  bank: number
   regimes: { id: string; fit: number; levels: number[] }[]
   best: string | null
   weakest: string
@@ -50,6 +52,8 @@ export interface Tried {
   fit: number
   /** Cash the changes take; negative when sales leave some over. */
   from_cash: number
+  /** What bank accounts would have to add. */
+  from_bank: number
   new_money: number
   holdings: { symbol: string; value: number; share: number }[]
   regimes: { id: string; fit: number }[]

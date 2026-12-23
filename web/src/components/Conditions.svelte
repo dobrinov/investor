@@ -284,8 +284,9 @@
             <strong>{t('pos.try.after')}:</strong> <span class={tone(tried.fit)}>{word(tried.fit)}</span>
             <span class="num">{signed(a.fit)} → <strong class={tried.fit > a.fit ? 'good' : tried.fit < a.fit ? 'bad' : 'flat'}>{signed(tried.fit)}</strong></span>
             {#if tried.from_cash > 0}<span class="muted small">{t('pos.try.fromCash', { amount: money(tried.from_cash, base) })}</span>{:else if tried.from_cash < 0}<span class="muted small">{t('pos.try.toCash', { amount: money(-tried.from_cash, base) })}</span>{/if}
+            {#if tried.from_bank > 0}<span class="muted small">{t('pos.try.fromBank', { amount: money(tried.from_bank, base) })}</span>{/if}
             {#if tried.new_money > 0}<span class="small warn-text">{t('pos.try.newMoney', { amount: money(tried.new_money, base) })}</span>
-            {:else}<button class="btn ghost" onclick={() => onsimulate(Object.fromEntries(tried!.holdings.map((h) => [h.symbol, h.value])))}>{t('ol.asSimulation')}</button>{/if}
+            {:else if tried.from_bank <= 0}<button class="btn ghost" onclick={() => onsimulate(Object.fromEntries(tried!.holdings.map((h) => [h.symbol, h.value])))}>{t('ol.asSimulation')}</button>{/if}
           </p>
         {/if}
         <div class="table-wrap">
@@ -342,6 +343,7 @@
           </div>
         {/if}
         {#if a.left_out.length}<p class="muted small">{t('pos.leftOut', { names: a.left_out.map((p) => p.name).join(', ') })}</p>{/if}
+        {#if a.bank > 0}<p class="muted small">{t('pos.bankApart', { amount: money(a.bank, base) })}</p>{/if}
       </section>
     </div>
 

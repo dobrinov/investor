@@ -82,6 +82,9 @@ pub struct Simulation {
     /// `claude` or `hand`.
     #[serde(default)]
     pub by: String,
+    /// The shares leave out money in bank accounts, as all do since 0.20.1.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bank_apart: bool,
 }
 
 impl Simulation {
@@ -124,7 +127,7 @@ impl Simulation {
 
     /// What the results depend on, as text to compare.
     pub fn basis(&self, v: &Vault) -> String {
-        let own = Simulation { id: String::new(), name: "-".into(), summary: None, by: String::new(), ..self.clone() };
+        let own = Simulation { id: String::new(), name: "-".into(), summary: None, by: String::new(), bank_apart: false, ..self.clone() };
         fingerprint(&format!("{}{}{:?}", serde_json::to_string(&own).unwrap_or_default(), positioning::basis(v), v.positioning.costs))
     }
 
@@ -438,6 +441,7 @@ pub fn run_for(v: &Vault, s: &Simulation, months: u32, pack: Option<&Jurisdictio
 /// Checks and stores a simulation, new without an id.
 pub fn save(v: &mut Vault, mut s: Simulation, stamp: &str) -> Result<Simulation> {
     s.name = s.name.trim().to_owned();
+    s.bank_apart = true;
     s.check()?;
     let list = &mut v.positioning.simulations;
     match list.iter().position(|x| x.id == s.id && !s.id.is_empty()) {
@@ -469,7 +473,7 @@ mod tests {
     }
 
     fn unchanged(v: &Vault) -> Simulation {
-        Simulation { id: String::new(), name: "Mine".into(), shares: positioning::shares(&positioning::counted(v)), kinds: BTreeMap::new(), conditions: vec![], months: 12, parts: 1, commission: Decimal::TWO, gap: 10, joint: None, summary: None, by: "hand".into() }
+        Simulation { id: String::new(), name: "Mine".into(), shares: positioning::shares(&positioning::counted(v)), kinds: BTreeMap::new(), conditions: vec![], months: 12, parts: 1, commission: Decimal::TWO, gap: 10, joint: None, summary: None, by: "hand".into(), bank_apart: true }
     }
 
     fn shifted(v: &Vault, from: &str, to: &str, by: u16) -> Simulation {

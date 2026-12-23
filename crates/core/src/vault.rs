@@ -214,7 +214,9 @@ fn decrypt(bytes: &[u8], key: &SealingKey) -> Result<Vault> {
     let plain = cipher
         .decrypt(Nonce::from_slice(nonce), Payload { msg: sealed, aad: header })
         .map_err(|_| Error::Decrypt)?;
-    Ok(serde_json::from_slice(&plain)?)
+    let mut vault: Vault = serde_json::from_slice(&plain)?;
+    crate::positioning::set_bank_apart(&mut vault);
+    Ok(vault)
 }
 
 fn derive_key(password: &str, salt: &[u8], params: KdfParams) -> Result<[u8; 32]> {

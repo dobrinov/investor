@@ -288,7 +288,7 @@ mod tests {
         v.positioning.log.on = true;
         assert_eq!(lines(&v, &event, &env).len(), 1);
         assert!(lines(&v, &json!({ "event": "talk", "question": "Q" }), &env).is_empty(), "conversations start off");
-        let o = Outlook { id: "o".into(), made: today, horizon_years: 10, verdict: "V".into(), reason: "R".into(), parts: 1, findings: vec![], suggestions: vec![], dates: vec![], predictions: vec![], notes: vec![], talks: vec![], basis: String::new(), instructions: "0+0".into() };
+        let o = Outlook { id: "o".into(), made: today, horizon_years: 10, verdict: "V".into(), reason: "R".into(), parts: 1, findings: vec![], suggestions: vec![], dates: vec![], predictions: vec![], notes: vec![], bank_idea: None, bank_apart: true, talks: vec![], basis: String::new(), instructions: "0+0".into() };
         assert!(knew(&v, &o).get("amounts").is_none());
         v.positioning.log.amounts = true;
         assert!(knew(&v, &o)["amounts"]["VWCE"].as_f64().unwrap() > 0.0);

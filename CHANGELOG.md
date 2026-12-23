@@ -3,6 +3,13 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.20.1 — 2026-12-23
+
+- Money in bank accounts no longer counts in your mix on Positioning: not in Claude's outlook, simulations, conditions, suggested moves or Try changes. A large bank balance used to outweigh the holdings. It is named below the mix, and an outlook can add one idea for part of it. Cash waiting at a broker still counts.
+- Claude is told how large that money is compared with your holdings, in whole percent, so it can make that idea. As this is new on the list of what is sent, you are asked to agree once more.
+- Outlooks and simulations you already have are brought over to shares without bank money. Such an outlook shows as out of date: ask for a new one.
+- Try changes says what would come from your bank accounts before it asks for new money.
+
 ## 0.20.0 — 2026-12-23
 
 - Ask Claude how to balance your portfolio, on Positioning (desktop app, with Claude Code). It judges everything you hold together, for money needed in 3, 10 or 20 years: hold, sell or buy more for each holding, with its chance over 12 months and over your period, every step that led to that chance, what it costs, warnings and ideas. When the changes are not worth their costs it says to hold everything. Add the changes to your plan in one click; nothing is ordered.

@@ -14,10 +14,12 @@
 | `horizon_years` | number | 3, 10 or 20 |
 | `verdict` | text | not empty |
 | `findings` | list of Finding | |
-| `suggestions` | list of Suggestion | one per counted holding and one for cash |
+| `suggestions` | list of Suggestion | one per counted holding and one for cash at brokers, if any |
 | `dates` | list of WatchDate | within 12 months of `made` |
 | `predictions` | list of Prediction | 5 to 10 |
 | `notes` | list of `{id, kind: warning or idea, text, symbols, findings}` | |
+| `bank_idea` | `{symbol, name, part, why}` | at most one, for part of the money in bank accounts |
+| `bank_apart` | yes or no | missing in files from 0.20.0, whose shares are converted when opened |
 | `talks` | list of `{about, question, answer, made}` | newest 50 kept |
 | `basis` | text | fingerprint of holdings and shares, used to mark it out of date |
 | `model`, `instructions` | text | |

@@ -5,7 +5,7 @@ This is the source for the consent screen. A change here raises the consent list
 | Request | Web | Sent | Never sent |
 |---|---|---|---|
 | `read` | yes | today's date; each security's symbol, name, ISIN, currency and kind | shares, dates bought, gains, period, amounts |
-| `advise` | no | findings; per holding: kind, share, purchase dates with the share bought on each, gain in percent, selling cost in percent; cash share; period; tax country; current conditions; accepted instruction additions | amounts, units, account, broker or bank names, the person's name, file name |
+| `advise` | no | findings; per holding: kind, share, purchase dates with the share bought on each, gain in percent, selling cost in percent; share of cash at brokers; money in bank accounts compared with the holdings, in whole percent (also in `simulate`, `summarise` and `ask`); period; tax country; current conditions; accepted instruction additions | amounts, units, account, broker or bank names, the person's name, file name |
 | `simulate` | no | findings; shares; the control limits; what the person typed | as `advise` |
 | `summarise` | no | each simulation's inputs, and its results in percent of the starting value | as `advise` |
 | `ask` | no | the item asked about with its reasons; findings; shares; what the person typed | as `advise` |

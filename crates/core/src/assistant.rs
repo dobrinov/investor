@@ -157,17 +157,17 @@ pub fn tools(writes: bool) -> Value {
         json!({ "name": "investments", "description": "The person's investment plans (the app's Plan an investment screen): each with its name, why, whether it is done, and its trades in order, each ticked off once placed (with the journal entry that records it), plus the latest known price of each symbol.", "input_schema": schema(json!({}), &[]) }),
         json!({ "name": "outlook", "description": "The latest outlook Claude made on the Positioning screen: its verdict, a suggestion with reasons and chances for each holding, dates to watch, predictions for the next 12 months, warnings and ideas, and whether it is out of date. Read only; it is made in the app.", "input_schema": schema(json!({}), &[]) }),
         json!({ "name": "simulate", "description": "Works out what a different mix could do against leaving it alone, with costs and tax: poor (1 in 10), middle and good results over time in today's prices. Saves nothing. An estimate from long-run assumptions, not a forecast.", "input_schema": schema(json!({
-            "shares": { "type": "object", "description": "symbol to share of the total in percent, adding up to 100; the empty symbol is cash", "additionalProperties": { "type": "number" } },
+            "shares": { "type": "object", "description": "symbol to share of the total in percent, adding up to 100; the empty symbol is cash at brokers (money in bank accounts is left out)", "additionalProperties": { "type": "number" } },
             "kinds": { "type": "object", "description": "what each symbol not held counts as (see positioning)", "additionalProperties": { "type": "string" } },
             "months": { "type": "integer", "enum": [6, 12, 36, 120], "description": "Default 12" },
             "parts": { "type": "integer", "description": "monthly purchases, 1 to 24; default 1" },
             "commission": { "type": "string", "description": "per trade, in the base currency; default 2" },
             "gap": { "type": "number", "description": "lost to the price gap, percent of each trade; default 0.1" }
         }), &["shares"]) }),
-        json!({ "name": "positioning", "description": "Where the person's money sits against economic conditions (the app's Positioning screen): today's reading of six forces (growth, inflation, real_rates, stress, dollar, printing; -2 to +2) with its date and whether it is out of date, each holding's kind and fit, the mix's fit in eight kinds of conditions, its weakest spot, and up to two moves (sell part of one holding, buy a kind) with the fit before and after. Rules of thumb, not advice.", "input_schema": schema(json!({
+        json!({ "name": "positioning", "description": "Where the person's money sits against economic conditions (the app's Positioning screen): today's reading of six forces (growth, inflation, real_rates, stress, dollar, printing; -2 to +2) with its date and whether it is out of date, each holding's kind and fit, the mix's fit in eight kinds of conditions, its weakest spot, and up to two moves (sell part of one holding, buy a kind) with the fit before and after. Money in bank accounts is left out of the mix and given as `bank`. Rules of thumb, not advice.", "input_schema": schema(json!({
                 "regime": { "type": "string", "enum": ["now", "goldilocks", "boom", "stagflation", "recession", "rate_shock", "easy_money", "panic", "debt_printing"], "description": "Conditions to use instead of today's reading. Default now" },
                 "share": { "type": "number", "description": "Percent of the money each move shifts. Default 5" },
-                "changes": { "type": "object", "description": "Try changes to the positions without recording anything: for each symbol held, how much more (positive) or less (negative) of it in the base currency, e.g. {\"VWCE\": -2000}. The answer's `tried` has the mix after them; purchases are paid from sales, then cash, then new money.", "additionalProperties": { "type": "number" } }
+                "changes": { "type": "object", "description": "Try changes to the positions without recording anything: for each symbol held, how much more (positive) or less (negative) of it in the base currency, e.g. {\"VWCE\": -2000}. The answer's `tried` has the mix after them; purchases are paid from sales, then cash at brokers, then bank accounts, then new money.", "additionalProperties": { "type": "number" } }
             }), &[]) }),
         json!({ "name": "price_changes", "description": "How much each holding's price moved over a period, from the prices kept in the file: the change in its own currency, the currency's own part, and the effect on what is held now, largest first, with the dates of the two prices compared; plus holdings it cannot say it for. Use it before explaining why something moved. The reasons are not in the file: find them in public sources, name the page, and say when none is clear; never put the person's holdings or amounts in a search.", "input_schema": schema(json!({
                 "days": { "type": "integer", "description": "How far back, 1 to 3650. Default 30" }
@@ -275,6 +275,7 @@ pub fn call(v: &mut Vault, name: &str, args: &Value, env: &Env) -> Result<Value>
             let shares = args.get("shares").and_then(Value::as_object).ok_or_else(|| bad("give the shares"))?.iter().map(|(k, x)| Ok((k.clone(), percent(x).ok_or_else(|| bad("a share must be from 0 to 100"))?))).collect::<Result<_>>()?;
             let whole = |key: &str, or: u32| args.get(key).and_then(Value::as_u64).map_or(or, |x| x.min(1000) as u32);
             let s = simulate::Simulation {
+                bank_apart: true,
                 id: String::new(),
                 name: "-".into(),
                 shares,
