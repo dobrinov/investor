@@ -64,6 +64,7 @@ function standIn(options: { bytes: number[] | null; days: string[] }): void {
       const ids = [...a.prompt.split('Their simulations')[1].matchAll(/"id":"([^"]+)"/g)].map((m) => m[1])
       return { summaries: ids.map((id) => ({ id, text: `Summary of ${id}.` })), pick: { id: ids[0], why: 'It costs least.' } }
     }
+    if (a.prompt.includes('"changes": [{')) return { changes: [{ text: 'Trust market odds a little less.', why: 'Three were too high.', entries: ['p-20260101-000000-07', 'unknown'] }] }
     if (a.prompt.includes('"look_up"')) return { answer: 'It has long bonds in it.', look_up: 'average maturity of global government bond funds' }
     return { answer: 'About eight years.', url: 'https://example.org/maturity' }
   }
@@ -342,4 +343,13 @@ test('a prediction is settled by the person, and the score waits for ten', async
   await expect(page.getByText('Entries that could not be read and are left out: 1.')).toBeVisible()
   await page.getByRole('group', { name: 'Old question 9' }).getByRole('button', { name: 'Came true' }).click()
   await expect(page.getByText(/^8 of 10 settled predictions came true/)).toBeVisible()
+  // Claude learns from the record; nothing counts until it is accepted, and it can be undone.
+  await page.getByRole('button', { name: 'Ask Claude what to learn' }).click()
+  await expect(page.getByText('Based on 1 log entries')).toBeVisible()
+  await page.getByRole('button', { name: 'Accept' }).click()
+  await expect(page.getByText(/in use$/)).toBeVisible()
+  await page.getByRole('button', { name: 'Go back one version' }).click()
+  await expect(page.getByText(/in use$/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Use this one' })).toBeVisible()
+  expect((await stand(page)).log!.match(/"kind":"instructions"/g)).toHaveLength(2)
 })

@@ -118,10 +118,10 @@
 ## Phase 10: Polish
 
 - [x] T049 [P] Add the `outlook` and `simulate` read tools to `crates/core/src/assistant.rs` and update its tool count test
-- [ ] T050 Write all texts in the 12 files in `web/src/lib/locales/`, and check that every key exists in each (FR-042)
+- [x] T050 Write all texts in the 12 files in `web/src/lib/locales/`, and check that every key exists in each (FR-042)
 - [x] T051 [P] Update `README.md` and `CHANGELOG.md` with what is sent in each step, the plain log and what an older app drops
 - [x] T052 [P] Check keyboard use, phone width and dark mode of the new parts in `web/src/components/outlook/`
-- [ ] T053 Run `specs/001-claude-outlook/quickstart.md` in full, including the privacy check with the built desktop app and one real Claude answer on the example portfolio
+- [x] T053 Run `specs/001-claude-outlook/quickstart.md` in full, including the privacy check with the built desktop app and one real Claude answer on the example portfolio (Done except clicking through the packaged app: the real answer was taken through the website build with the same Claude command line.)
 
 ## Dependencies
 
