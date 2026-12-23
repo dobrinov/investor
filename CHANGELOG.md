@@ -3,8 +3,17 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
-## Unreleased
+## 0.20.0 — 2026-12-23
 
+- Ask Claude how to balance your portfolio, on Positioning (desktop app, with Claude Code). It judges everything you hold together, for money needed in 3, 10 or 20 years: hold, sell or buy more for each holding, with its chance over 12 months and over your period, every step that led to that chance, what it costs, warnings and ideas. When the changes are not worth their costs it says to hold everything. Add the changes to your plan in one click; nothing is ordered.
+- What's coming: dates to watch with what each outcome could do to each holding, and predictions for the next 12 months. Chances with little data behind them are moved towards 50% by the app.
+- Claude works in two steps. The one that reads the web is sent only tickers, names, ISINs and kinds. The one that advises has no web access and is sent shares in percent, purchase dates, gains in percent, your period and tax country. Amounts, units and the names of accounts, banks and brokers are never sent. You see the list and agree first.
+- Ask about any suggestion, date, prediction, warning or idea. A web lookup is sent only after you see its text.
+- Simulations side by side, each in its own tab: shares, events, period, order fees, price gap and fund costs, with the range of results, costs and tax. They work by hand everywhere, including the website; Claude can set them up with the same controls, sum them up and say which it would pick.
+- Prediction log, off until you switch it on in Settings (desktop app): how each prediction was reached is written to `{name}.invest.log` beside your file. It is plain text, not encrypted. Track record shows what came true against past averages, and Claude can propose changes to its own instructions, which you accept or undo.
+- What was on Positioning before is on its Conditions tab.
+- An older version of the app opens a file saved by this one but drops the outlook, simulations and log settings when it saves.
+- The MCP tools gain outlook and simulate.
 - Positioning groups your holdings by type (stocks, bonds, real assets, other, cash) with subtotals.
 - Try changes, on Positioning: raise or lower what you hold and see today against after, for each holding, each type, your fit now and in all eight kinds of conditions. It says what is paid from cash, what goes to cash and when new money is needed. Nothing is recorded.
 - What moved your holdings, on Positioning: each price change over a week, a month, three months or a year, worked out from the prices kept in your file, with the currency's part shown apart. With Claude Code set up in the assistant, Explain with Claude looks up why on public pages: every reason has its page and is marked as reported or likely, and it says when there is no clear one or when public prices disagree with yours. It is sent tickers, names, ISINs and currencies with the dates and percentage of each change, never how much you hold.

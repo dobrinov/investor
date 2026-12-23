@@ -5,7 +5,9 @@
 //! desktop app and as WebAssembly in the browser edition.
 
 pub mod assistant;
+pub mod assumptions;
 pub mod bank;
+pub mod chance;
 pub mod example;
 mod error;
 pub mod import;
@@ -16,14 +18,17 @@ pub mod debt;
 pub mod declaration;
 pub mod jurisdiction;
 pub mod ledger;
+pub mod log;
 pub mod lots;
 pub mod metal;
 mod money;
+pub mod outlook;
 pub mod plan;
 pub mod positioning;
 pub mod prices;
 pub mod private;
 pub mod reports;
+pub mod simulate;
 pub mod trade;
 pub mod vault;
 pub mod whatif;

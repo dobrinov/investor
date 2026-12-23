@@ -389,6 +389,25 @@ impl Session {
         json(&out)
     }
 
+    /// The outlook, simulations and log, by name (see `outlook::call`).
+    /// `args` is JSON; returns JSON.
+    #[wasm_bindgen(js_name = outlookCall)]
+    pub fn outlook_call(&mut self, name: &str, args: &str, stamp: &str, today: &str) -> Result<String, JsError> {
+        let args: serde_json::Value = serde_json::from_str(args).map_err(bad_input)?;
+        let today = today.parse().map_err(bad_input)?;
+        let packs = &self.packs;
+        let lookup = |country: &str, year: i32| packs.get(&format!("{}/{year}", country.to_uppercase())).and_then(|t| JurisdictionPack::from_toml(t).ok());
+        let env = investor_core::assistant::Env { today, stamp: stamp.to_owned(), pack: &lookup };
+        if !investor_core::outlook::WRITES.contains(&name) {
+            return json(&investor_core::outlook::call(&mut self.vault, name, &args, &env).map_err(core_error)?);
+        }
+        // Work on a copy so a failed write leaves the book as it was.
+        let mut vault = self.vault.clone();
+        let out = investor_core::outlook::call(&mut vault, name, &args, &env).map_err(core_error)?;
+        self.vault = vault;
+        json(&out)
+    }
+
     /// Records a purchase of coins or bars. `input` is JSON; returns the entry.
     #[wasm_bindgen(js_name = buyMetal)]
     pub fn buy_metal(&mut self, input: &str) -> Result<String, JsError> {

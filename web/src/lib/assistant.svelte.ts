@@ -236,6 +236,21 @@ export async function complete(settings: ModelSettings, system: string, text: st
   return turn.text
 }
 
+/** One question to Claude Code that can be stopped by its id. */
+export async function askClaudeCode(id: string, system: string, prompt: string, web: boolean): Promise<string> {
+  if (!invoke) throw new Error('This needs the desktop app.')
+  return (await invoke('claude_code_ask', { id, system, prompt, web })) as string
+}
+
+export async function stopClaudeCode(id: string): Promise<void> {
+  await invoke?.('claude_code_cancel', { id })
+}
+
+/** The model behind the last answer, for the prediction log. */
+export async function claudeCodeModel(): Promise<string | undefined> {
+  return ((await invoke?.('claude_code_model')) as string | null) ?? undefined
+}
+
 // --- Skills -----------------------------------------------------------------
 
 // The same SKILL.md files the Claude Code plugin ships, so the app and the

@@ -22,7 +22,7 @@ Decisions come from reading the code on 2026-12-23. Items marked **To verify** a
 
 ## R4. Little data lowers confidence
 
-- **Decision**: `n = years of record / years ahead`, `trust = n / (n + 1)`, `final = 50% + (chance − 50%) × trust`. The difference is shown as the last adjustment, "little data", so the shown steps add up. The final chance is kept within 2–98%.
+- **Decision**: `n = max(years of record / years ahead, 1)`, `trust = n / (n + 1)`, `final = 50% + (chance − 50%) × trust`. The difference is shown as the last adjustment, "little data", so the shown steps add up. The final chance is kept within 2–98%. A view with no record starts at 50% and counts as one period, never none, so Claude's reasons still move it.
 - **Examples**: 5 years of record for a 1-year question: trust 0.83, so 74% becomes 70%. 54 years for a 10-year question: trust 0.84.
 - **Rationale**: One rule that can be explained, applied by the app rather than by Claude.
 - **Limit**: It is a judgement, not a fitted model. The track record will show whether it is too strong or too weak.
@@ -34,13 +34,17 @@ Decisions come from reading the code on 2026-12-23. Items marked **To verify** a
 - **Money**: Simulated in future euros so tax and commissions are right, shown in today's money at 2% inflation, matching `CASH_REAL_RETURN` in `whatif.rs`.
 - **Rationale**: `whatif.rs` treats the invested part as one pool with one return, so it cannot compare mixes. Its band format (p10, p50, p90) is reused.
 - **Cost**: 2,000 × 120 months × 15 holdings is 3.6 million steps, which should fit SC-005. Measured in T033, with fewer paths while dragging as the fallback.
-- **To verify**: Expected return, volatility and correlation for the 20 kinds. The app has only sensitivities and a long-run term. T004 gives each number a source. Any without one is marked as an estimate on screen.
+- **Sources** (read 23 December 2026): returns from [Robeco's 5-year expected returns 2027–2031](https://www.robeco.com/files/docm/docu-summary-expected-returns-2027-2031-en.pdf), swings from the index pages on [curvo.eu](https://curvo.eu).
+- **Our own estimates, marked on screen**: gold, crypto, long bonds, inflation-linked bonds, trend-following, the swing of emerging market bonds, all correlations and the extra swing of a single company.
+- **Cash** is assumed to earn nothing, as elsewhere in the app.
+- **Measured** (T033): 10 years of 15 holdings took about 0.12 seconds in Chrome, so no paths are dropped while dragging.
 
 ## R6. Conditions
 
 - **Decision**: A condition is a named event with a date, a chance and a shift on the existing six forces (−2 to +2). The existing sensitivities turn the shift into a one-time effect on each kind, scaled by its volatility. "Yes" applies the shift, "no" applies the smaller opposite shift given with it, "either" draws yes or no in each path by its chance.
 - **Rationale**: Reuses the 20 × 6 table and gives Claude a small, checkable vocabulary.
-- **To verify**: The scale from fit points to percent. T004 compares it with 2008, 2020 and 2022 and records how far off it is.
+- **Checked against real years**: with a scale of 0.4, a panic year gives world shares −34% (2008: −39%), US −35% (−34%), Europe −44% (−43%), commodities −37% (−32%). A rate shock gives world shares −23% (2022: −13%), property −24% (−20%), high yield −11% (−9%).
+- **Further off**: government bonds −3% against −18.5% in 2022, corporate bonds −5% against −14%, commodities +6% against +23%; in 2008 property −28% against −46%, high yield −16% against −32%, emerging markets −68% against −51%. A shock like 2022 would hurt bonds far more than the app shows. The test in `assumptions.rs` prints these.
 
 ## R7. Likelihood of a simulation
 

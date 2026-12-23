@@ -18,7 +18,7 @@
 
 ## WebAssembly (`crates/wasm`)
 
-`outlook_request`, `outlook_receive`, `outlook_keep`, `simulate`, `save_simulation`, `remove_simulation`, `log_lines`, `log_read`, `set_log_settings`, `set_instructions`. JSON text in and out, as existing functions do.
+One function, `outlookCall(name, args, stamp, today)`, JSON in and out, over `outlook::call`. Names: `state`, `agree`, `request`, `receive`, `keep`, `forget`, `talk`, `simulate`, `save_simulation`, `remove_simulation`, `summaries`, `set_cost`, `log_settings`, `log_settings_now`, `log_lines`, `log_read`, `accept_instruction`, `use_instructions`. `outlook::WRITES` lists the ones that change the file; they run on a copy, so a failed one changes nothing.
 
 ## Assistant and MCP tools
 
@@ -30,8 +30,9 @@ Two reads are added: `outlook` (the latest one) and `simulate` (inputs as in the
 |---|---|
 | `claude_code_ask(id, system, prompt, web)` | adds `id` and a 10-minute limit |
 | `claude_code_cancel(id)` | ends that process |
+| `claude_code_model()` | the model behind the last answer, for the log |
 | `append_log(invest, lines)` | writes to `{invest}.log`; creates it readable by the user only where the system allows |
-| `read_log(invest)` | empty text when there is none |
+| `read_log(invest)` | nothing when there is none |
 | `delete_log(invest)` | only after the app has asked |
 
 Each log command takes the `.invest` path, checks it ends in `.invest` and adds `.log` itself.

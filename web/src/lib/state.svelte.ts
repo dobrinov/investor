@@ -105,6 +105,14 @@ class AppState {
     return this.handle !== undefined
   }
 
+  /** Where the file is on this computer; only the desktop app knows. */
+  get path(): string | null {
+    return this.handle && 'path' in this.handle ? this.handle.path : null
+  }
+
+  /** Run after each save, e.g. to write log entries that waited for a file. */
+  readonly afterSave: (() => void)[] = []
+
   /** Saves into the opened file, or asks where when there is none. */
   async save(): Promise<void> {
     if (!this.book || this.example) return
@@ -128,6 +136,7 @@ class AppState {
     this.seen = this.handle ? await modifiedAt(this.handle) : null
     this.changes = 0
     await this.keepDraft()
+    for (const run of this.afterSave) run()
   }
 
   async setPlan(plan: Plan): Promise<void> {
@@ -211,6 +220,14 @@ class AppState {
     if (!this.book) throw new Error('no file is open')
     const result = this.book.assistantCall(name, args, new Date().toISOString().slice(0, 10))
     if (changesBook(name)) await this.changed()
+    return result
+  }
+
+  /** The outlook's own calls; ones that change the file count as a change to save. */
+  async outlookWrite(name: string, args: unknown, stamp = crypto.randomUUID()): Promise<unknown> {
+    if (!this.book) throw new Error('no file is open')
+    const result = this.book.outlookCall(name, args, stamp, new Date().toISOString().slice(0, 10))
+    await this.changed()
     return result
   }
 

@@ -774,6 +774,11 @@ export class Book {
     return JSON.parse(this.session.assistantCall(name, JSON.stringify(args ?? {}), crypto.randomUUID(), today))
   }
 
+  /** The outlook, simulations and prediction log, by name (see the core's outlook module). */
+  outlookCall(name: string, args: unknown, stamp: string, today: string): unknown {
+    return JSON.parse(this.session.outlookCall(name, JSON.stringify(args ?? {}), stamp, today))
+  }
+
   setTaxResidency(country: string): void {
     this.session.setTaxResidency(country)
   }

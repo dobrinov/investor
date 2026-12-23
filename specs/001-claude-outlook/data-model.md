@@ -89,3 +89,11 @@ Up to 20 simulations. `pick` is `{simulation, why, basis}`. Results are never st
 
 - **SimulationResult**: yearly bands `{p10, p50, p90}` for the simulation and the unchanged mix, costs `{commission, gap, fund, tax, total, unknown}`, `likelihood`, `beats_unchanged`.
 - **TrackRecord**: settled count, five confidence groups with how often they came true, the average squared error for Claude and for the historical rate alone. No score under 10 settled.
+
+## Added while building
+
+- **Outlook** also has `parts`: the months to spread purchases over.
+- **Findings** also has `candidates`: up to 3 securities not held, each with its kind and page. Only these may be suggested as new.
+- **Simulation** also has `kinds`: what each security not held counts as.
+- **Prediction** may have `price_test` (`symbol`, optional `versus`): settled from the prices kept in the file, then confirmed by the person.
+- Adding a condition or changing its chance or setting by hand drops Claude's joint chance, as it was given for other conditions.

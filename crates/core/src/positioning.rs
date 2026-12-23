@@ -16,7 +16,10 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::log::LogSettings;
+use crate::outlook::{InstructionVersion, Outlook, Pick};
 use crate::plan::to_f64;
+use crate::simulate::Simulation;
 use crate::vault::Vault;
 use crate::{Error, Result, metal, prices, private, whatif};
 
@@ -34,12 +37,40 @@ pub struct Positioning {
     /// Symbol to kind, where the person corrected the app's guess.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub kinds: BTreeMap<String, String>,
+    /// The latest outlook Claude made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outlook: Option<Outlook>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub simulations: Vec<Simulation>,
+    /// The simulation Claude would pick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<Pick>,
+    /// Accepted changes to Claude's instructions, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instructions: Vec<InstructionVersion>,
+    #[serde(default, skip_serializing_if = "LogSettings::is_default")]
+    pub log: LogSettings,
+    /// The version of the list of what is sent that the person agreed to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent: Option<u32>,
+    /// Yearly cost of funds, by symbol.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub costs: BTreeMap<String, FundCost>,
 }
 
 impl Positioning {
     pub fn is_empty(&self) -> bool {
-        self.reading.is_none() && self.kinds.is_empty()
+        *self == Self::default()
     }
+}
+
+/// What a fund costs a year, in hundredths of a percent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FundCost {
+    pub bp: u16,
+    /// The page it was read on; empty when typed in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
 }
 
 /// Today's conditions as read on a day.
@@ -98,6 +129,11 @@ pub const REGIMES: [(&str, [f64; 6]); 8] = [
     ("panic", [-1.5, -0.8, 0.0, 2.0, 1.5, 0.0]),
     ("debt_printing", [0.0, 1.2, -1.5, 0.5, -1.0, 2.0]),
 ];
+
+/// The names of all kinds.
+pub fn kinds() -> Vec<&'static str> {
+    KINDS.iter().map(|k| k.0).collect()
+}
 
 pub fn is_kind(kind: &str) -> bool {
     KINDS.iter().any(|k| k.0 == kind)
@@ -236,20 +272,57 @@ pub fn set_kind(v: &mut Vault, symbol: &str, kind: Option<&str>) -> Result<()> {
     }
 }
 
-struct Holding {
-    symbol: String,
-    name: String,
+pub(crate) struct Holding {
+    pub symbol: String,
+    pub name: String,
     /// Where most of it is held, for a sale; empty for cash.
-    broker: String,
-    kind: Option<String>,
-    guessed: bool,
+    pub broker: String,
+    pub kind: Option<String>,
+    pub guessed: bool,
     /// Guessed as one company's shares: never suggested to buy more of
     /// as if it were a whole kind.
-    single: bool,
-    value: f64,
+    pub single: bool,
+    pub value: f64,
+    /// Valued at a price rather than at what was paid.
+    pub priced: bool,
 }
 
-fn holdings(v: &Vault) -> Vec<Holding> {
+/// What an outlook and a simulation work with: everything with a price and
+/// a kind, and cash.
+pub(crate) fn counted(v: &Vault) -> Vec<Holding> {
+    holdings(v).into_iter().filter(|h| h.kind.is_some() && h.priced && h.value > 0.0).collect()
+}
+
+/// Each holding's share in hundredths of a percent, adding up to exactly
+/// 10000: what rounding leaves goes to the largest remainders.
+pub(crate) fn shares(held: &[Holding]) -> BTreeMap<String, u16> {
+    let total: f64 = held.iter().map(|h| h.value).sum();
+    if total <= 0.0 {
+        return BTreeMap::new();
+    }
+    let exact: Vec<f64> = held.iter().map(|h| h.value / total * 10_000.0).collect();
+    let mut out: Vec<u16> = exact.iter().map(|x| x.floor() as u16).collect();
+    let mut order: Vec<usize> = (0..held.len()).collect();
+    order.sort_by(|a, b| (exact[*b] - exact[*b].floor()).total_cmp(&(exact[*a] - exact[*a].floor())));
+    let short = 10_000 - out.iter().map(|x| u32::from(*x)).sum::<u32>();
+    for i in order.into_iter().cycle().take(short as usize) {
+        out[i] += 1;
+    }
+    held.iter().zip(out).map(|(h, s)| (h.symbol.clone(), s)).collect()
+}
+
+/// A mark of what is held, that changes with a purchase or sale but not
+/// with a price.
+pub(crate) fn basis(v: &Vault) -> String {
+    let mut units: BTreeMap<String, Decimal> = BTreeMap::new();
+    for x in prices::valuations(&v.ledger, &v.prices).into_iter().filter(|x| x.units > Decimal::ZERO) {
+        *units.entry(x.symbol).or_default() += x.units;
+    }
+    let text: String = units.iter().map(|(s, u)| format!("{s}:{};", u.normalize())).collect();
+    crate::simulate::fingerprint(&text)
+}
+
+pub(crate) fn holdings(v: &Vault) -> Vec<Holding> {
     let mut by_symbol: BTreeMap<String, (Holding, f64)> = BTreeMap::new();
     for x in prices::valuations(&v.ledger, &v.prices) {
         if x.units <= Decimal::ZERO {
@@ -270,8 +343,9 @@ fn holdings(v: &Vault) -> Vec<Holding> {
         let fallback = fallback.or_else(|| company(&name, currency.as_deref()));
         let guessed = own.is_none();
         let kind = own.or(fallback.map(str::to_owned));
-        let entry = by_symbol.entry(x.symbol.clone()).or_insert_with(|| (Holding { symbol: x.symbol.clone(), name, broker: x.broker.clone(), kind, guessed, single, value: 0.0 }, 0.0));
+        let entry = by_symbol.entry(x.symbol.clone()).or_insert_with(|| (Holding { symbol: x.symbol.clone(), name, broker: x.broker.clone(), kind, guessed, single, value: 0.0, priced: true }, 0.0));
         entry.0.value += value;
+        entry.0.priced &= x.value.is_some();
         if value > entry.1 {
             entry.1 = value;
             entry.0.broker = x.broker.clone();
@@ -280,7 +354,7 @@ fn holdings(v: &Vault) -> Vec<Holding> {
     let mut out: Vec<Holding> = by_symbol.into_values().map(|(h, _)| h).collect();
     let (cash, _) = whatif::starting_point(&v.ledger, &v.prices);
     if cash > 0.0 {
-        out.push(Holding { symbol: String::new(), name: String::new(), broker: String::new(), kind: Some("cash".into()), guessed: false, single: false, value: cash });
+        out.push(Holding { symbol: String::new(), name: String::new(), broker: String::new(), kind: Some("cash".into()), guessed: false, single: false, value: cash, priced: true });
     }
     out.sort_by(|a, b| b.value.total_cmp(&a.value));
     out

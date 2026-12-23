@@ -17,7 +17,7 @@ use crate::investments;
 use crate::jurisdiction::JurisdictionPack;
 use crate::metal::{self, Metal, MetalInput, MetalPrice};
 use crate::plan::{self, Goal, Market, Plan, Profile, to_f64};
-use crate::positioning;
+use crate::{outlook, positioning, simulate};
 use crate::prices::{self, FxQuote, Quote, QuoteSource};
 use crate::private::{self, Estimate, PayoutInput, PrivateInput};
 use crate::reports;
@@ -155,6 +155,15 @@ pub fn tools(writes: bool) -> Value {
                 "limit": { "type": "integer", "description": "Default 30" }
             }), &[]) }),
         json!({ "name": "investments", "description": "The person's investment plans (the app's Plan an investment screen): each with its name, why, whether it is done, and its trades in order, each ticked off once placed (with the journal entry that records it), plus the latest known price of each symbol.", "input_schema": schema(json!({}), &[]) }),
+        json!({ "name": "outlook", "description": "The latest outlook Claude made on the Positioning screen: its verdict, a suggestion with reasons and chances for each holding, dates to watch, predictions for the next 12 months, warnings and ideas, and whether it is out of date. Read only; it is made in the app.", "input_schema": schema(json!({}), &[]) }),
+        json!({ "name": "simulate", "description": "Works out what a different mix could do against leaving it alone, with costs and tax: poor (1 in 10), middle and good results over time in today's prices. Saves nothing. An estimate from long-run assumptions, not a forecast.", "input_schema": schema(json!({
+            "shares": { "type": "object", "description": "symbol to share of the total in percent, adding up to 100; the empty symbol is cash", "additionalProperties": { "type": "number" } },
+            "kinds": { "type": "object", "description": "what each symbol not held counts as (see positioning)", "additionalProperties": { "type": "string" } },
+            "months": { "type": "integer", "enum": [6, 12, 36, 120], "description": "Default 12" },
+            "parts": { "type": "integer", "description": "monthly purchases, 1 to 24; default 1" },
+            "commission": { "type": "string", "description": "per trade, in the base currency; default 2" },
+            "gap": { "type": "number", "description": "lost to the price gap, percent of each trade; default 0.1" }
+        }), &["shares"]) }),
         json!({ "name": "positioning", "description": "Where the person's money sits against economic conditions (the app's Positioning screen): today's reading of six forces (growth, inflation, real_rates, stress, dollar, printing; -2 to +2) with its date and whether it is out of date, each holding's kind and fit, the mix's fit in eight kinds of conditions, its weakest spot, and up to two moves (sell part of one holding, buy a kind) with the fit before and after. Rules of thumb, not advice.", "input_schema": schema(json!({
                 "regime": { "type": "string", "enum": ["now", "goldilocks", "boom", "stagflation", "recession", "rate_shock", "easy_money", "panic", "debt_printing"], "description": "Conditions to use instead of today's reading. Default now" },
                 "share": { "type": "number", "description": "Percent of the money each move shifts. Default 5" },
@@ -257,6 +266,30 @@ pub fn call(v: &mut Vault, name: &str, args: &Value, env: &Env) -> Result<Value>
         "investments" => Ok(investments(v)),
         "save_investment" => save_investment(v, args, env),
         "remove_investment" => remove_investment(v, args),
+        "outlook" => {
+            let state = outlook::call(v, "state", &json!({}), env)?;
+            Ok(json!({ "outlook": state["outlook"], "left_out": state["left_out"] }))
+        }
+        "simulate" => {
+            let percent = |x: &Value| x.as_f64().filter(|x| (0.0..=100.0).contains(x)).map(|x| (x * 100.0).round() as u16);
+            let shares = args.get("shares").and_then(Value::as_object).ok_or_else(|| bad("give the shares"))?.iter().map(|(k, x)| Ok((k.clone(), percent(x).ok_or_else(|| bad("a share must be from 0 to 100"))?))).collect::<Result<_>>()?;
+            let whole = |key: &str, or: u32| args.get(key).and_then(Value::as_u64).map_or(or, |x| x.min(1000) as u32);
+            let s = simulate::Simulation {
+                id: String::new(),
+                name: "-".into(),
+                shares,
+                kinds: args.get("kinds").cloned().map(serde_json::from_value).transpose()?.unwrap_or_default(),
+                conditions: vec![],
+                months: whole("months", 12),
+                parts: whole("parts", 1),
+                commission: decimal(args, "commission")?.unwrap_or(simulate::COMMISSION),
+                gap: args.get("gap").and_then(percent).unwrap_or(simulate::GAP),
+                joint: None,
+                summary: None,
+                by: "claude".into(),
+            };
+            simulate::run(v, &s, (env.pack)(&v.settings.tax_residency, env.today.year()).as_ref(), env.today)
+        }
         "positioning" => positioning::analyse(v, text(args, "regime"), None, args.get("share").and_then(Value::as_f64).filter(|x| *x > 0.0 && *x <= 50.0).unwrap_or(5.0), &tried_changes(args)?, env.today),
         "price_changes" => Ok(changes::changes(v, args.get("days").and_then(Value::as_i64).unwrap_or(30).clamp(1, 3650), env.today)),
         "set_market_reading" => set_market_reading(v, args, env),
@@ -1293,9 +1326,9 @@ mod tests {
     fn every_tool_is_listed_and_reads_are_separate() {
         let all = tools(true);
         let names: Vec<&str> = all.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 37);
+        assert_eq!(names.len(), 39);
         assert!(WRITES.iter().all(|w| names.contains(w)));
-        assert_eq!(tools(false).as_array().unwrap().len(), 13);
+        assert_eq!(tools(false).as_array().unwrap().len(), 15);
     }
 
     #[test]
@@ -1335,7 +1368,7 @@ mod tests {
     fn reads_leave_the_book_alone() {
         let mut v = example();
         let before = v.clone();
-        for name in ["portfolio", "plan", "goals", "journal", "positioning", "price_changes"] {
+        for name in ["portfolio", "plan", "goals", "journal", "outlook", "positioning", "price_changes"] {
             call(&mut v, name, &json!({}), &env("r")).unwrap();
         }
         call(&mut v, "preview_trade", &json!({ "side": "buy", "broker": "IBKR", "symbol": "VWCE", "units": "2" }), &env("r")).unwrap();

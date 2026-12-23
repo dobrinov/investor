@@ -63,7 +63,27 @@ your own key. Reads run at once; every change shows an approval card and
 then counts as an unsaved change. On the website the button explains that
 the assistant needs the desktop app.
 
-**Positioning** shows where your money sits against today's economic
+**Positioning** opens with **Claude's outlook** (desktop app, with Claude Code):
+what to hold, sell or buy more of, judged together for money needed in 3, 10
+or 20 years, with the chance of each view and every step that led to it, dates
+to watch, predictions for the next year, warnings and ideas. It works in two
+steps. The first reads the web and is sent only tickers, names, ISINs and
+kinds. The second advises without web access and is sent shares in percent,
+purchase dates, gains in percent, your period and your tax country. Amounts,
+units and the names of accounts, banks and brokers are never sent, and you see
+the list and agree first. The app checks each answer and works out every amount.
+
+**Simulations** compare other mixes, events, periods and costs side by side.
+They run on your computer, also on the website. The figures come from published
+long-run returns and past swings, and from our own estimates where marked; real
+years can be worse. Claude can set them up and say which it would pick.
+
+**Prediction log**: off by default. Switched on in Settings (desktop app), it
+writes how Claude reached each prediction to `{name}.invest.log` beside your
+file, as plain text that is **not encrypted**. **Track record** shows what came
+true and lets Claude propose changes to its instructions, which you accept.
+
+Its **Conditions** tab shows where your money sits against today's economic
 conditions: six forces (growth, inflation, real interest rates, market
 stress, the US dollar and money printing for debt), your mix's fit now and
 in eight kinds of conditions, its weakest spot, and up to two moves (sell

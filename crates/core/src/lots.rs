@@ -69,6 +69,11 @@ impl Lots {
         self.open.get(account)?.iter().map(|l| l.opened).min()
     }
 
+    /// Open lots of a symbol at every broker.
+    pub fn open_of<'a>(&'a self, symbol: &'a str) -> impl Iterator<Item = &'a Lot> {
+        self.open.iter().filter(move |(account, _)| account.strip_prefix("Assets:Securities:").and_then(|a| a.split_once(':')).is_some_and(|(_, s)| s == symbol)).flat_map(|(_, lots)| lots)
+    }
+
     pub fn held(&self, account: &str) -> Decimal {
         self.open.get(account).map_or(Decimal::ZERO, |q| q.iter().map(|l| l.units).sum())
     }

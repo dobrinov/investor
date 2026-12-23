@@ -4,6 +4,7 @@
   import { country } from '../lib/format'
   import LanguagePicker from '../components/LanguagePicker.svelte'
   import PasswordStrength from '../components/PasswordStrength.svelte'
+  import LogSettings from '../components/outlook/LogSettings.svelte'
   import Updates from '../components/Updates.svelte'
   import { desktop } from '../lib/files'
   import { t } from '../lib/i18n.svelte'
@@ -92,6 +93,8 @@
   <p class="muted">{t('settings.aiText')}</p>
   <div><button class="btn ghost" onclick={() => app.openGuide('claude')}>{t('settings.aiHow')}</button></div>
 </section>
+
+<LogSettings />
 
 <section class="card" aria-labelledby="file-title">
   <h2 id="file-title">{t('settings.fileTitle')}</h2>

@@ -265,6 +265,7 @@ test('positioning shows where your mix sits and moves you can add to a plan', as
   await page.goto('/app/#example')
   await page.locator('aside nav').getByRole('button', { name: 'Positioning' }).click()
   await expect(page.getByRole('heading', { name: 'Positioning', level: 1 })).toBeVisible()
+  await page.getByRole('tab', { name: 'Conditions' }).click()
   await expect(page.getByText('Today’s conditions have not been read yet.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Your mix in these conditions' })).toBeVisible()
   await expect(page.getByRole('row', { name: /VWCE/ }).getByRole('combobox')).toHaveValue('world_stocks')
@@ -300,6 +301,7 @@ test('Claude reads the markets for positioning without seeing your holdings, and
   const reading = { date: '2026-12-21', levels: { growth: -0.4, inflation: 0.3, real_rates: 0.3, stress: 0.6, dollar: -0.5, printing: 0.8 }, notes: [{ force: 'growth', why: 'Euro area PMI at 48.', source: 'https://example.org/pmi' }] }
   await page.addInitScript(claudeCode(JSON.stringify(reading)))
   await page.goto('/app/#example/positioning')
+  await page.getByRole('tab', { name: 'Conditions' }).click()
   await page.getByRole('button', { name: 'Update with Claude' }).click()
   await expect(page.getByText(/Claude’s new reading/)).toBeVisible()
   await expect(page.getByText('Euro area PMI at 48.')).toBeVisible()
@@ -315,6 +317,7 @@ test('Claude reads the markets for positioning without seeing your holdings, and
 
 test('positions are grouped by type, and trying changes shows today against after', async ({ page }) => {
   await page.goto('/app/#example/positioning')
+  await page.getByRole('tab', { name: 'Conditions' }).click()
   const mix = page.getByRole('region', { name: 'Your mix in these conditions' })
   for (const type of ['Stocks', 'Bonds', 'Cash']) await expect(mix.getByRole('rowheader', { name: type, exact: true })).toBeVisible()
   await mix.getByRole('button', { name: 'Try changes' }).click()
@@ -349,6 +352,7 @@ test('Claude explains price changes from public pages, sent no amounts', async (
   }
   await page.addInitScript(claudeCode(JSON.stringify(answer)))
   await page.goto('/app/#example/positioning')
+  await page.getByRole('tab', { name: 'Conditions' }).click()
   const card = page.getByRole('region', { name: 'What moved your holdings' })
   await card.getByRole('combobox', { name: 'Period' }).selectOption('365')
   await expect(card.getByRole('rowheader', { name: 'Stocks' })).toBeVisible()
@@ -371,6 +375,7 @@ test('Claude explains price changes from public pages, sent no amounts', async (
 
 test('without Claude Code price changes still show, with how to get the reasons', async ({ page }) => {
   await page.goto('/app/#example/positioning')
+  await page.getByRole('tab', { name: 'Conditions' }).click()
   const card = page.getByRole('region', { name: 'What moved your holdings' })
   await card.getByRole('combobox', { name: 'Period' }).selectOption('365')
   await expect(card.getByRole('row', { name: /VWCE/ })).toBeVisible()
