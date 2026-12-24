@@ -10,7 +10,7 @@
   import { available } from '../lib/assistant.svelte'
   import { canRead } from '../lib/claude'
   import { t } from '../lib/i18n.svelte'
-  import { loadOutlook, outlookAsking as asking, type Simulation } from '../lib/outlook.svelte'
+  import { loadOutlook, outlookAsking as asking, stepName, type Simulation } from '../lib/outlook.svelte'
   import { analyse } from '../lib/positioning'
   import { app } from '../lib/state.svelte'
 
@@ -22,8 +22,10 @@
   })
   const kinds = $derived(analyse()?.kinds ?? [])
   let start = $state.raw<Partial<Simulation> | null>(null)
+  let first = $state('')
   function go(to: (typeof TABS)[number]): void {
     start = null
+    first = ''
     tab = to
   }
 
@@ -36,6 +38,12 @@
     go('outlook')
   }
 
+  /** A scenario in its own tab; added again when it was deleted or changed. */
+  function openScenario(x: Simulation): void {
+    go('simulations')
+    if (s?.simulations.some((y) => y.id === x.id && y.outlook)) first = x.id
+    else start = { ...x, id: '' }
+  }
   /** The suggested mix, ready to change. */
   function fromOutlook(): void {
     const o = s?.outlook
@@ -60,7 +68,7 @@
       <h1>{t('nav.positioning')}</h1>
       <p class="muted">{t('pos.subtitle')}</p>
     </div>
-    {#if askable}<button class="btn" onclick={ask}>{asking.busy ? t(asking.step === 'read' ? 'ol.step1' : 'ol.step2') : s?.outlook ? t('ol.new') : t('ol.askNow')}</button>{/if}
+    {#if askable}<button class="btn" onclick={ask}>{asking.busy ? t(stepName(asking.step)) : s?.outlook ? t('ol.new') : t('ol.askNow')}</button>{/if}
   </div>
   <div class="tabs" role="tablist" aria-label={t('nav.positioning')}>
     {#each TABS as id (id)}<button role="tab" id="pos-{id}" aria-selected={tab === id} aria-controls="pos-panel" onclick={() => go(id)}>{t(`ol.tab.${id}`)}</button>{/each}
@@ -69,8 +77,8 @@
 
 <div class="panel" role="tabpanel" id="pos-panel" aria-labelledby="pos-{tab}">
   {#if s}
-    {#if tab === 'outlook'}<OutlookTab state={s} bind:again onsimulate={fromOutlook} />
-    {:else if tab === 'simulations'}<Simulations state={s} {kinds} {start} />
+    {#if tab === 'outlook'}<OutlookTab state={s} bind:again onsimulate={fromOutlook} onopen={openScenario} />
+    {:else if tab === 'simulations'}<Simulations state={s} {kinds} {start} {first} />
     {:else if tab === 'record'}{#if s.outlook}<Predictions outlook={s.outlook} />{/if}<TrackRecord state={s} />
     {:else}<Conditions onsimulate={fromChanges} />{/if}
     {#if tab !== 'conditions'}<p class="muted note">{t('ol.estimates')}</p>{/if}

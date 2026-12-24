@@ -23,6 +23,7 @@
 | `ahead_short`, `ahead_long` | `{title, text}` | since 0.21.0 |
 | `drivers` | list of `{id, title, why, act, from_year, to_year, findings, outcomes}` | 2 to 6, within the period; outcomes as for a date, with effects over the whole period |
 | `suggestions[].aim` | bp, may be missing | where money added each month should bring the share, without sales; aims add up to 10000 |
+| `scenarios` | list of Simulation | since 0.22.0; those of one period share their conditions and rule each other out; `joint` is the likelihood |
 | `changes`, `since` | list of `{direction, text}`, date | what differs from the outlook of that date |
 | `talks` | list of `{about, question, answer, made}` | newest 50 kept |
 | `basis` | text | fingerprint of holdings and shares, used to mark it out of date |

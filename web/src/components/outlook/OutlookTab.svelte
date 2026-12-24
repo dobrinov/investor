@@ -5,12 +5,12 @@
   import { canRead } from '../../lib/claude'
   import { date } from '../../lib/format'
   import { t } from '../../lib/i18n.svelte'
-  import { askForOutlook, outlookAsking as asking, period, type OutlookState } from '../../lib/outlook.svelte'
+  import { askForOutlook, stepName, outlookAsking as asking, period, type OutlookState, type Simulation } from '../../lib/outlook.svelte'
   import { app } from '../../lib/state.svelte'
   import Balance from './Balance.svelte'
   import Consent from './Consent.svelte'
 
-  let { state: s, onsimulate, again = $bindable(false) }: { state: OutlookState; onsimulate: () => void; again?: boolean } = $props()
+  let { state: s, onsimulate, onopen, again = $bindable(false) }: { state: OutlookState; onsimulate: () => void; onopen: (x: Simulation) => void; again?: boolean } = $props()
   const o = $derived(s.outlook)
   let picked = $state<number | null>(null)
   const years = $derived(picked ?? o?.horizon_years ?? 10)
@@ -20,19 +20,21 @@
   async function ask(): Promise<void> {
     if (!s.consent) await app.outlookWrite('agree', {})
     list = false
-    if (!(await askForOutlook(years))) return
-    again = false
-    await tick()
-    document.getElementById('verdict')?.scrollIntoView({ block: 'center' })
+    await askForOutlook(years, async () => {
+      again = false
+      await tick()
+      document.getElementById('verdict')?.scrollIntoView({ block: 'center' })
+    })
   }
 </script>
 
 {#if asking.busy}
   <section class="hero" aria-live="polite">
-    <h2>{asking.step === 'read' ? t('ol.step1') : t('ol.step2')}</h2>
+    <h2>{t(stepName(asking.step))}</h2>
     <ol>
       <li class:now={asking.step === 'read'}><span>{t('ol.doing.read')}</span><span>{asking.step === 'read' ? t('ol.working') : t('ol.done')}</span></li>
-      <li class:now={asking.step !== 'read'}><span>{t('ol.doing.advise')}</span><span>{asking.step === 'read' ? t('ol.next') : t('ol.working')}</span></li>
+      <li class:now={asking.step === 'advise'}><span>{t('ol.doing.advise')}</span><span>{t(asking.step === 'read' ? 'ol.next' : asking.step === 'advise' ? 'ol.working' : 'ol.done')}</span></li>
+      <li class:now={asking.step === 'scenarios'}><span>{t('ol.doing.scenarios')}</span><span>{t(asking.step === 'scenarios' ? 'ol.working' : 'ol.next')}</span></li>
     </ol>
     <p>{t('ol.stopKeeps')}</p>
     <div><button class="btn ghost" onclick={() => asking.stop()}>{t('ol.stop')}</button></div>
@@ -81,7 +83,7 @@
     </div>
   {/if}
   {#if list}<Consent state={s} {years} />{/if}
-  <Balance state={s} outlook={o} {onsimulate} />
+  <Balance state={s} outlook={o} {onsimulate} {onopen} />
 {/if}
 
 <style>

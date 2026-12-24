@@ -187,6 +187,8 @@ The person sees which predictions came true, whether things given 70% happen abo
 - **FR-047**: The next 12 months and the chosen period MUST each be shown on their own: a view of that period, the range of results over time, and the points that could change it, marked on the chart, each with its chances, effect and what to do.
 - **FR-048**: The person MUST be able to enter what they add each month and see where the next purchases should go. The app MUST work this out from the suggested shares without sales, and MUST NOT send the amount.
 - **FR-049**: An outlook MUST say what changed since the one before, when there is one, and when the next check is worth doing.
+- **FR-051**: An outlook MUST be followed by scenarios for the next 12 months and for the chosen period, without being asked. Scenarios of one period MUST rule each other out, each with a likelihood, and the app MUST refuse likelihoods that do not fit together. Results MUST come from the simulation, for the mix as it is and as suggested.
+- **FR-052**: Each scenario MUST also be a simulation. The next outlook MUST replace those that were not changed and MUST keep those that were. Failing to make scenarios MUST NOT lose the outlook.
 - **FR-050**: Reasons, chances and dates MUST stay visible when the advice is to hold everything.
 
 **Simulations**

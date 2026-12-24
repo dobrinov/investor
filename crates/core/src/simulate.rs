@@ -19,7 +19,7 @@ use crate::vault::Vault;
 use crate::{Error, Result, chance, metal, prices, reports};
 
 pub const MOST: usize = 20;
-pub const MONTHS: [u32; 4] = [6, 12, 36, 120];
+pub const MONTHS: [u32; 5] = [6, 12, 36, 120, 240];
 const PATHS: usize = 2000;
 const SEED: u64 = 0x1A7E_57ED;
 /// Prices in general rise about this much a year, as in Projections.
@@ -82,6 +82,9 @@ pub struct Simulation {
     /// `claude` or `hand`.
     #[serde(default)]
     pub by: String,
+    /// The outlook this is an unchanged scenario of; the next one replaces it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outlook: Option<String>,
     /// The shares leave out money in bank accounts, as all do since 0.20.1.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bank_apart: bool,
@@ -100,7 +103,7 @@ impl Simulation {
             return Err(Error::user("positioning.unknownKind").arg("kind", k));
         }
         if !MONTHS.contains(&self.months) {
-            return bad("the period must be 6 months, 1, 3 or 10 years");
+            return bad("the period must be 6 months, 1, 3, 10 or 20 years");
         }
         if !(1..=24).contains(&self.parts) || self.parts > self.months {
             return bad("choose 1 to 24 monthly purchases within the period");
@@ -127,7 +130,7 @@ impl Simulation {
 
     /// What the results depend on, as text to compare.
     pub fn basis(&self, v: &Vault) -> String {
-        let own = Simulation { id: String::new(), name: "-".into(), summary: None, by: String::new(), bank_apart: false, ..self.clone() };
+        let own = Simulation { id: String::new(), name: "-".into(), summary: None, by: String::new(), outlook: None, bank_apart: false, ..self.clone() };
         fingerprint(&format!("{}{}{:?}", serde_json::to_string(&own).unwrap_or_default(), positioning::basis(v), v.positioning.costs))
     }
 
@@ -466,12 +469,20 @@ pub fn save(v: &mut Vault, mut s: Simulation, stamp: &str) -> Result<Simulation>
     s.check()?;
     let list = &mut v.positioning.simulations;
     match list.iter().position(|x| x.id == s.id && !s.id.is_empty()) {
-        Some(i) => list[i] = s.clone(),
+        Some(i) => {
+            // Once changed it is the person's own, and stays.
+            let same = |x: &Simulation| Simulation { summary: None, outlook: None, bank_apart: true, ..x.clone() };
+            if same(&list[i]) != same(&s) {
+                s.outlook = None;
+            }
+            list[i] = s.clone();
+        }
         None if list.len() >= MOST => return Err(Error::user("simulate.tooMany").arg("most", MOST)),
         None => {
             if s.id.is_empty() {
                 s.id = format!("s-{stamp}");
             }
+            s.outlook = None;
             list.push(s.clone());
         }
     }
@@ -494,7 +505,7 @@ mod tests {
     }
 
     fn unchanged(v: &Vault) -> Simulation {
-        Simulation { id: String::new(), name: "Mine".into(), shares: positioning::shares(&positioning::counted(v)), kinds: BTreeMap::new(), conditions: vec![], months: 12, parts: 1, commission: Decimal::TWO, gap: 10, joint: None, summary: None, by: "hand".into(), bank_apart: true }
+        Simulation { id: String::new(), name: "Mine".into(), shares: positioning::shares(&positioning::counted(v)), kinds: BTreeMap::new(), conditions: vec![], months: 12, parts: 1, commission: Decimal::TWO, gap: 10, joint: None, summary: None, by: "hand".into(), outlook: None, bank_apart: true }
     }
 
     fn shifted(v: &Vault, from: &str, to: &str, by: u16) -> Simulation {

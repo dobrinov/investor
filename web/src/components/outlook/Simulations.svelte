@@ -9,7 +9,7 @@
   import { app } from '../../lib/state.svelte'
   import RangeChart from './RangeChart.svelte'
 
-  let { state: s, kinds, start = null }: { state: OutlookState; kinds: string[]; start?: Partial<Simulation> | null } = $props()
+  let { state: s, kinds, start = null, first = '' }: { state: OutlookState; kinds: string[]; start?: Partial<Simulation> | null; first?: string } = $props()
   const base = $derived(app.snapshot?.settings.base_currency ?? 'EUR')
   const held = $derived(s.holdings.filter((h) => h.symbol))
   const asking = new Asking()
@@ -29,8 +29,9 @@
   })
 
   // The simulation being changed; saved shortly after the last change.
-  let selected = $state(untrack(() => s.simulations[0]?.id ?? 'new'))
-  let edit = $state<Simulation | null>(untrack(() => (s.simulations[0] ? structuredClone(s.simulations[0]) : null)))
+  const opening = untrack(() => s.simulations.find((x) => x.id === first) ?? s.simulations[0])
+  let selected = $state(opening?.id ?? 'new')
+  let edit = $state<Simulation | null>(opening ? structuredClone(opening) : null)
   function open(id: string): void {
     flush()
     selected = id
@@ -269,7 +270,7 @@
 
         <h3>{t('ol.sim.how')}</h3>
         <div class="grid">
-          <label class="field">{t('ol.sim.period')}<select class="input" bind:value={edit.months} onchange={() => ((edit!.parts = Math.min(edit!.parts, edit!.months)), touched())}>{#each [6, 12, 36, 120] as m (m)}<option value={m}>{period(m)}</option>{/each}</select></label>
+          <label class="field">{t('ol.sim.period')}<select class="input" bind:value={edit.months} onchange={() => ((edit!.parts = Math.min(edit!.parts, edit!.months)), touched())}>{#each [6, 12, 36, 120, 240] as m (m)}<option value={m}>{period(m)}</option>{/each}</select></label>
           <label class="field">{t('ol.sim.parts')}<input class="input num" type="number" min="1" max={Math.min(24, edit.months)} value={edit.parts} onchange={(e) => ((edit!.parts = Math.round(Math.max(1, Math.min(24, edit!.months, e.currentTarget.valueAsNumber || 1)))), (e.currentTarget.value = String(edit!.parts)), touched())} /></label>
           <label class="field">{t('ol.sim.commission', { currency: base })}<input class="input num" type="number" min="0" max="1000" step="0.5" value={edit.commission} onchange={(e) => ((edit!.commission = String(Math.max(0, Math.min(1000, e.currentTarget.valueAsNumber || 0)))), touched())} /></label>
           <label class="field">{t('ol.sim.gap')}<input class="input num" type="number" min="0" max="5" step="0.05" value={edit.gap / 100} onchange={(e) => ((edit!.gap = Math.round(Math.max(0, Math.min(5, e.currentTarget.valueAsNumber || 0)) * 100)), touched())} /></label>

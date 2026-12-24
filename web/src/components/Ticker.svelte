@@ -14,10 +14,14 @@
   // Placed over the page, so a scrolling table does not cut it off.
   let place = $state({ top: 0, left: 0 })
 
-  function toggle(e: MouseEvent): void {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    place = { top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - 348)) }
+  function follow(): void {
+    const r = root?.querySelector('.name')?.getBoundingClientRect()
+    if (!r || r.bottom < 0 || r.top > window.innerHeight) open = false
+    else place = { top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - 348)) }
+  }
+  function toggle(): void {
     open = !open
+    if (open) follow()
   }
 
   const s = $derived(app.snapshot)
@@ -45,16 +49,15 @@
     const close = (e: Event) => {
       if (e instanceof KeyboardEvent ? e.key === 'Escape' : !root?.contains(e.target as Node)) open = false
     }
-    const away = () => (open = false)
     document.addEventListener('pointerdown', close)
     document.addEventListener('keydown', close)
-    window.addEventListener('scroll', away, true)
-    window.addEventListener('resize', away)
+    window.addEventListener('scroll', follow, true)
+    window.addEventListener('resize', follow)
     return () => {
       document.removeEventListener('pointerdown', close)
       document.removeEventListener('keydown', close)
-      window.removeEventListener('scroll', away, true)
-      window.removeEventListener('resize', away)
+      window.removeEventListener('scroll', follow, true)
+      window.removeEventListener('resize', follow)
     }
   })
 </script>

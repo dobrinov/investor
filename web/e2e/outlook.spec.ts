@@ -6,7 +6,7 @@ import init, { Session } from '../src/lib/core-wasm/core.js'
 // Claude that answers from what it was sent. All figures are invented.
 
 type Asked = { id?: string; system: string; prompt: string; web: boolean }
-type Stand = { asked: Asked[]; log: string | null; refuse: number; hang: boolean; failLog: boolean; stopped: string[] }
+type Stand = { asked: Asked[]; log: string | null; refuse: number; hang: boolean; failLog: boolean; badScenarios?: boolean; stopped: string[] }
 declare global {
   interface Window {
     __stand: Stand
@@ -60,6 +60,21 @@ function standIn(options: { bytes: number[] | null; days: string[] }): void {
         notes: [{ kind: 'warning', title: 'Cash loses to inflation', text: 'It earns nothing.', symbols: [''], findings: [] }, { kind: 'idea', title: 'Overnight fund', text: 'It earns interest.', symbols: ['XEON'], findings: ['f2'] }],
         bank_idea: { symbol: 'XEON', percent: 20, why: 'It pays interest and is easy to sell.' },
       }
+    }
+    if (a.prompt.includes('"periods": [{')) {
+      const years = Number(/12 months, until [^;]*; (\d+) months/.exec(a.prompt)![1])
+      const event = (text: string, chance: number, x: number) => ({ text, date: soon, chance, shift_yes: [-x, 0, x, x, 0, 0], shift_no: [0.2, 0, -0.2, -0.2, 0, 0] })
+      const period = (months: number, name: string) => ({
+        months,
+        events: [event('Rates rise', 60, 0.5), event('Shares fall deeply', 15, 2)],
+        scenarios: [
+          { name: `${name} crisis`, set: ['either', 'yes'], chance: 15, summary: 'Shares lose the most.' },
+          { name: `${name} as expected`, set: ['yes', 'no'], chance: 50, summary: 'Rates rise a little.' },
+          { name: `${name} calm`, set: ['no', 'no'], chance: 25, summary: 'Rates stay.' },
+        ],
+      })
+      if (stand.badScenarios) return { periods: [] }
+      return { periods: [period(12, 'Year'), period(years, 'Long')] }
     }
     if (a.prompt.includes('"simulations": [{')) {
       const known = JSON.parse(/total in percent: (\{.*\})\n/.exec(a.prompt)![1]) as { holdings: { symbol: string; share: number }[] }
@@ -123,9 +138,10 @@ const desktop = (page: Page, bytes: number[] | null = null) => page.addInitScrip
 const stand = (page: Page) => page.evaluate(() => window.__stand)
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click()
 
-async function outlook(page: Page): Promise<void> {
+async function outlook(page: Page, scenarios = true): Promise<void> {
   await page.getByRole('button', { name: 'Agree and ask Claude' }).click()
   await expect(page.getByRole('heading', { name: 'Hold most of it and put spare cash to work.' })).toBeVisible()
+  if (scenarios) await expect(page.getByText('Something else happens')).toBeVisible()
 }
 
 /** Opens a real file as the desktop app does, so there is a place for a log. */
@@ -147,7 +163,7 @@ test('an outlook asks first, sends no amounts, judges everything and becomes a p
   await outlook(page)
 
   const asked = (await stand(page)).asked
-  expect(asked.map((a) => a.web)).toEqual([true, false])
+  expect(asked.slice(0, 2).map((a) => a.web)).toEqual([true, false])
   expect(asked[0].prompt).not.toContain('"share"')
   expect(asked[1].prompt).toContain('in 20 years')
   for (const a of asked) expect(a.system + a.prompt).not.toMatch(/€|EUR \d|IBKR|Revolut/)
@@ -219,7 +235,7 @@ test('a refused answer is tried once more, and stopping keeps the outlook', asyn
   await page.evaluate(() => (window.__stand.refuse = 1))
   await outlook(page)
   let s = await stand(page)
-  expect(s.asked).toHaveLength(3)
+  expect(s.asked).toHaveLength(4)
   expect(s.asked[2].prompt).toContain('Your last answer was refused')
 
   const again = async () => {
@@ -254,7 +270,7 @@ test('a new outlook can be asked for from any tab, and Claude Code set up from h
   await page.getByRole('radio', { name: '3 years' }).check()
   await page.getByRole('button', { name: 'Ask Claude', exact: true }).click()
   await expect(page.getByText(/for money needed in 3 years/)).toBeVisible()
-  expect((await stand(page)).asked).toHaveLength(4)
+  await expect.poll(async () => (await stand(page)).asked.length).toBe(6)
 
   // Without Claude Code the page leads to its setup, and follows it.
   await page.getByRole('button', { name: 'Assistant' }).first().click()
@@ -282,6 +298,40 @@ test('a question about a holding; a web lookup only after a yes', async ({ page 
   const last = (await stand(page)).asked.at(-1)!
   expect(last.web).toBe(true)
   expect(last.prompt).not.toContain('AGGH')
+})
+
+test('every outlook brings scenarios with a likelihood, most likely first, to open and change', async ({ page }) => {
+  await desktop(page)
+  await page.goto('/app/#example/positioning')
+  await page.evaluate(() => (window.__stand.badScenarios = true))
+  await outlook(page, false)
+  // The outlook stays when only the scenarios fail, and they can be asked for alone.
+  await expect(page.getByText('Claude did not finish the scenarios. Your outlook is kept.')).toBeVisible()
+  await page.evaluate(() => (window.__stand.badScenarios = false))
+  await page.getByRole('button', { name: 'Build scenarios' }).click()
+  const card = page.getByRole('region', { name: 'How it could go: 12 months' })
+  const rows = card.locator('tbody tr')
+  await expect(rows).toHaveCount(4)
+  await expect(rows.nth(0)).toContainText('Year as expected')
+  await expect(rows.nth(0)).toContainText('50% Likely')
+  await expect(rows.nth(1)).toContainText('25% Possible')
+  await expect(rows.nth(2)).toContainText('15% Unlikely')
+  await expect(rows.nth(2)).toContainText('Happens: Shares fall deeply')
+  await expect(rows.nth(3)).toContainText('Something else happens')
+  await expect(rows.nth(3)).toContainText('10%')
+  expect((await stand(page)).asked.at(-1)!.web).toBe(false)
+
+  // Stopped while they are built again: the ones there are stay.
+  await page.evaluate(() => (window.__stand.hang = true))
+  await page.getByRole('button', { name: 'Build them again' }).click()
+  await expect(page.getByRole('heading', { name: 'Step 3 of 3: building scenarios' })).toBeVisible()
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect(rows).toHaveCount(4)
+
+  await card.getByRole('button', { name: 'Open Year crisis' }).click()
+  await expect(page.getByRole('tab', { name: 'Year crisis' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: 'Long calm' })).toBeVisible()
+  await expect(page.getByText('Chance of these events: 15%.')).toBeVisible()
 })
 
 test('simulations by hand work on the website and can be compared', async ({ page }) => {

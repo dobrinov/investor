@@ -3,6 +3,15 @@
 What changed in each release of Investor, newest first. Downloads are on
 [GitHub](https://github.com/dobrinov/investor/releases).
 
+## 0.22.0 — 2026-12-24
+
+- Every new outlook comes with scenarios: three or four ways the next 12 months could go, and as many for your whole period. Each says what happens, how likely it is and what it does to your money, as your mix is now and as Claude suggests. The most likely comes first.
+- Scenarios of one period rule each other out, so their likelihoods add up to at most 100%, and what is left is shown as something else happening. Claude estimates the likelihoods; the app refuses ones that do not fit together and works out every result.
+- Each scenario is also a simulation in its own tab, to look into and change. The next outlook replaces them, except those you changed.
+- For the outlook you already have, choose Build scenarios. Claude is sent nothing new for this: shares in percent and the outlook, never amounts.
+- Simulations can cover 20 years.
+- The details that open from a ticker no longer close by themselves when the page is still moving.
+
 ## 0.21.0 — 2026-12-23
 
 - The outlook shows the next 12 months and your whole period each on its own, with a switch between them: Claude's view of that period, a chart of good, middle and poor results, and the points that could change it, numbered on the chart. For the next 12 months these are the coming dates; for the longer period, the things that decide it, such as rates, profits or a deep fall in shares. Each has its chances, what it could do to your money and what to do about it.

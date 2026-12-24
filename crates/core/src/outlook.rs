@@ -294,6 +294,9 @@ pub struct Outlook {
     /// The day of the outlook `changes` compares with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<NaiveDate>,
+    /// Ways each period could go that rule each other out, since 0.22.0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scenarios: Vec<Simulation>,
     #[serde(default)]
     pub talks: Vec<Talk>,
     pub basis: String,
@@ -331,7 +334,7 @@ pub struct Request {
 fn kind_reads_web(kind: &str) -> Option<bool> {
     match kind {
         "read" | "look_up" | "settle" => Some(true),
-        "advise" | "simulate" | "summarise" | "ask" | "improve" => Some(false),
+        "advise" | "scenarios" | "simulate" | "summarise" | "ask" | "improve" => Some(false),
         _ => None,
     }
 }
@@ -530,7 +533,7 @@ fn language(v: &Vault) -> String {
     format!("Write every text a person reads in the language with code \"{}\".", v.settings.language)
 }
 
-const LIMITS: &str = r#"Limits: "shares" gives every symbol listed and "" for cash at a broker, in percent, adding up to 100. "months" is 6, 12, 36 or 120. "parts" (monthly purchases) 1 to 24, not more than "months". "commission" 0 to 1000 a trade, "gap" 0 to 5 percent. Up to 6 conditions, each with its own date, a chance in percent, "set" yes, no or either, and how yes and no would each move the forces [growth, inflation, real_rates, stress, dollar, printing], from -2 to 2 (most events move one or two forces by less than 1)."#;
+const LIMITS: &str = r#"Limits: "shares" gives every symbol listed and "" for cash at a broker, in percent, adding up to 100. "months" is 6, 12, 36, 120 or 240. "parts" (monthly purchases) 1 to 24, not more than "months". "commission" 0 to 1000 a trade, "gap" 0 to 5 percent. Up to 6 conditions, each with its own date, a chance in percent, "set" yes, no or either, and how yes and no would each move the forces [growth, inflation, real_rates, stress, dollar, printing], from -2 to 2 (most events move one or two forces by less than 1)."#;
 
 /// Builds a request. The caller cannot add data: only what each kind lists.
 pub fn request(v: &Vault, kind: &str, args: &Value, env: &Env) -> Result<Request> {
@@ -603,6 +606,29 @@ Reply with JSON only:
                 known = known(v, env),
                 read = json!({ "findings": read.findings, "candidates": read.candidates }),
                 before = before(v),
+                language = language(v)
+            )
+        }
+        "scenarios" => {
+            let o = v.positioning.outlook.as_ref().ok_or_else(|| Error::user("outlook.none"))?;
+            let ends = [12, o.horizon_years * 12].map(|m| format!("{m} months, until {}", today.checked_add_months(Months::new(m)).unwrap_or(today))).join("; ");
+            format!(
+                r#"Today is {today}. What the investor holds, as shares of the total in percent: {known}
+Your outlook: {outlook}
+Findings: {findings}
+Describe how the world could go in each of these two periods: {ends}. The app chooses the mix and works out what each scenario does to it.
+- For each period give 2 or 3 "events" that matter most to these holdings and, from them, 3 or 4 "scenarios": the most likely course, at least one that is good for these holdings and at least one that is bad. For the longer period use what decides it, such as a deep fall in shares, not single meetings.
+- An event is a statement of at most 14 words that comes true or not, without remarks about its chance. It has a day after today within the period, on which its effect is felt, and "chance", the chance in percent that it happens. "shift_yes" and "shift_no" say how it happening or not would move the forces [growth, inflation, real_rates, stress, dollar, printing], each from -2 to 2, compared with what prices expect today: what is already expected moves little, a surprise more. Most events move one or two forces by less than 1; only a crisis reaches 2.
+- "set" has one of yes, no or either for each event, in their order. Any two scenarios of a period must rule each other out: one has yes where the other has no.
+- "chance" of a scenario is the chance in percent that all its yes and no come true together. It is never more than that of its least likely part. Those of one period add up to at most 100; what is left is something else happening. The scenarios with yes for an event add up to at most that event's chance, and those with no to at most the rest.
+- Use the same evidence and chances as in your outlook. Be honest about bad ones: do not make them small to reassure, and do not make every scenario equally likely.
+- "name": at most 6 words. "summary": one or two sentences on what happens and which holdings it helps or hurts most, without results: you have not seen them yet. No finding ids.
+{language}
+Reply with JSON only, with both periods:
+{{"periods": [{{"months": 12, "events": [{{"text": "…", "date": "YYYY-MM-DD", "chance": 60, "shift_yes": [0,0,0.4,0.2,0,0], "shift_no": [0,0,-0.5,0,0,0]}}], "scenarios": [{{"name": "…", "set": ["yes"], "chance": 60, "summary": "…"}}]}}]}}"#,
+                known = known(v, env),
+                outlook = json!({ "verdict": o.verdict, "short": o.ahead_short, "long": o.ahead_long, "dates": o.dates, "drivers": o.drivers }),
+                findings = findings(),
                 language = language(v)
             )
         }
@@ -733,6 +759,7 @@ pub fn receive(v: &Vault, kind: &str, args: &Value, answer: &str, env: &Env) -> 
     match kind {
         "read" => Ok(json!(findings(v, &a, env)?)),
         "advise" => Ok(json!(advice(v, args, &a, env)?)),
+        "scenarios" => Ok(json!(scenarios(v, &a, env)?)),
         "simulate" => Ok(json!(simulations(v, &a, env)?)),
         "summarise" => summaries(v, &a),
         "ask" => {
@@ -1039,11 +1066,17 @@ fn advice(v: &Vault, args: &Value, a: &Value, env: &Env) -> Result<Outlook> {
             Ok(Change { direction, text: text(c, "text")? })
         })
         .collect::<Result<_>>()?;
-    Ok(Outlook { id: format!("o-{}", env.stamp), made: today, horizon_years: years, verdict: text(a, "verdict")?, reason: text(a, "reason")?, parts, findings: read.findings, suggestions, dates, predictions, notes, bank_idea, bank_apart: true, ahead_short: Some(ahead("short")?), ahead_long: Some(ahead("long")?), drivers, since: previous.map(|o| o.made).filter(|_| !changes.is_empty()), changes, talks: vec![], basis: positioning::basis(v), instructions: instruction_mark(v) })
+    Ok(Outlook { id: format!("o-{}", env.stamp), made: today, scenarios: vec![], horizon_years: years, verdict: text(a, "verdict")?, reason: text(a, "reason")?, parts, findings: read.findings, suggestions, dates, predictions, notes, bank_idea, bank_apart: true, ahead_short: Some(ahead("short")?), ahead_long: Some(ahead("long")?), drivers, since: previous.map(|o| o.made).filter(|_| !changes.is_empty()), changes, talks: vec![], basis: positioning::basis(v), instructions: instruction_mark(v) })
 }
 
 fn purchases_since(v: &Vault, symbol: &str) -> Option<NaiveDate> {
     if symbol.is_empty() { None } else { Lots::from_ledger(&v.ledger).open_of(symbol).map(|l| l.opened).min() }
+}
+
+/// How a condition moves the six forces.
+fn shift(c: &Value, key: &str) -> Result<[i16; 6]> {
+    let x: Vec<i16> = list(c, key).iter().filter_map(bp).map(|x| x as i16).collect();
+    x.try_into().map_err(|_| bad("a condition needs six forces"))
 }
 
 fn simulations(v: &Vault, a: &Value, env: &Env) -> Result<Vec<Simulation>> {
@@ -1053,10 +1086,6 @@ fn simulations(v: &Vault, a: &Value, env: &Env) -> Result<Vec<Simulation>> {
         .take(4)
         .map(|s| {
             let shares: BTreeMap<String, u16> = s.get("shares").and_then(Value::as_object).ok_or_else(|| bad("a simulation has no shares"))?.iter().map(|(k, x)| Ok((k.trim().to_owned(), bp(x).filter(|x| (0..=10_000).contains(x)).ok_or_else(|| bad("a share must be from 0% to 100%"))? as u16))).collect::<Result<_>>()?;
-            let shift = |c: &Value, key: &str| -> Result<[i16; 6]> {
-                let x: Vec<i16> = list(c, key).iter().filter_map(bp).map(|x| x as i16).collect();
-                x.try_into().map_err(|_| bad("a condition needs six forces"))
-            };
             let conditions = list(s, "conditions")
                 .iter()
                 .map(|c| Ok(Condition { text: text(c, "text")?, date: day(c, "date")?, chance: c.get("chance").and_then(bp).filter(|x| (0..=10_000).contains(x)).ok_or_else(|| bad("a condition has no chance"))? as u16, shift_yes: shift(c, "shift_yes")?, shift_no: shift(c, "shift_no")?, set: serde_json::from_value::<Set>(c.get("set").cloned().unwrap_or(json!("either"))).map_err(|_| bad("a condition is set to yes, no or either"))? }))
@@ -1074,7 +1103,7 @@ fn simulations(v: &Vault, a: &Value, env: &Env) -> Result<Vec<Simulation>> {
                 gap: s.get("gap").and_then(bp).map_or(Some(simulate::GAP), |g| u16::try_from(g).ok()).ok_or_else(|| bad("the price gap cannot be negative"))?,
                 joint: s.get("joint").and_then(bp).and_then(|j| u16::try_from(j).ok()),
                 summary: None,
-                by: "claude".into(),
+                by: "claude".into(), outlook: None,
                 bank_apart: true,
             };
             made.check()?;
@@ -1089,6 +1118,98 @@ fn simulations(v: &Vault, a: &Value, env: &Env) -> Result<Vec<Simulation>> {
         })
         .collect::<Result<_>>()?;
     if out.is_empty() { Err(bad("there are no simulations in the answer")) } else { Ok(out) }
+}
+
+/// Whether the suggested mix does no better than leaving things alone.
+/// Within 0.1% counts as no better, so noise never looks like advice.
+fn no_better(long: &Value) -> bool {
+    let end = |side: &str, q: &str| long[side].as_array()?.last()?[q].as_f64();
+    let better = |q: &str| matches!((end("bands", q), end("unchanged", q)), (Some(a), Some(b)) if a > b * 1.001);
+    !better("p50") && !better("p10")
+}
+
+/// The ways both periods could go, each as a simulation of the suggested mix,
+/// or of what is held when that is no better. Their chances must fit together.
+fn scenarios(v: &Vault, a: &Value, env: &Env) -> Result<Vec<Simulation>> {
+    let o = v.positioning.outlook.as_ref().ok_or_else(|| Error::user("outlook.none"))?;
+    let mut mix = as_simulation(o);
+    if no_better(&simulate::run_for(v, &mix, o.horizon_years * 12, pack(v, env).as_ref(), env.today)?) {
+        (mix.shares, mix.kinds) = (positioning::shares(&positioning::counted(v)), BTreeMap::new());
+    }
+    let chance = |x: &Value| x.get("chance").and_then(bp).filter(|x| (0..=10_000).contains(x)).ok_or_else(|| bad("a chance must be from 0% to 100%"));
+    let mut out: Vec<Simulation> = vec![];
+    for months in [12, o.horizon_years * 12] {
+        let p = list(a, "periods").iter().find(|p| p.get("months").and_then(Value::as_u64) == Some(months.into())).ok_or_else(|| bad(format!("the period of {months} months is missing")))?;
+        let until = env.today.checked_add_months(Months::new(months)).unwrap_or(env.today);
+        let events: Vec<Condition> = list(p, "events")
+            .iter()
+            .map(|e| {
+                let date = day(e, "date")?;
+                if date <= env.today || date > until {
+                    return Err(bad(format!("{date} is not within the {months} months")));
+                }
+                Ok(Condition { text: text(e, "text")?, date, chance: chance(e)? as u16, shift_yes: shift(e, "shift_yes")?, shift_no: shift(e, "shift_no")?, set: Set::Either })
+            })
+            .collect::<Result<_>>()?;
+        let given = list(p, "scenarios");
+        if !(1..=4).contains(&events.len()) || !(2..=5).contains(&given.len()) {
+            return Err(bad("each period needs 2 or 3 events and 3 or 4 scenarios"));
+        }
+        let mut made: Vec<Simulation> = vec![];
+        for x in given {
+            let set: Vec<Set> = x.get("set").cloned().and_then(|s| serde_json::from_value(s).ok()).filter(|s: &Vec<Set>| s.len() == events.len()).ok_or_else(|| bad("\"set\" needs yes, no or either for each event"))?;
+            let mut s = Simulation {
+                id: format!("s-{}-{}", env.stamp, out.len() + made.len() + 1),
+                name: text(x, "name")?,
+                conditions: events.iter().zip(set).map(|(e, set)| Condition { set, ..e.clone() }).collect(),
+                months,
+                joint: Some(chance(x)? as u16),
+                outlook: Some(o.id.clone()),
+                ..mix.clone()
+            };
+            s.check()?;
+            s.summary = Some(Summary { text: text(x, "summary")?, basis: s.basis(v), made: env.today });
+            if let Some(other) = made.iter().find(|m| !m.conditions.iter().zip(&s.conditions).any(|(a, b)| matches!((a.set, b.set), (Set::Yes, Set::No) | (Set::No, Set::Yes)))) {
+                return Err(bad(format!("\"{}\" and \"{}\" can both come true: one needs yes where the other has no", other.name, s.name)));
+            }
+            made.push(s);
+        }
+        let sum = |of: &dyn Fn(&Simulation) -> bool| made.iter().filter(|s| of(s)).filter_map(Simulation::likelihood).sum::<i32>();
+        if sum(&|_| true) > 10_000 {
+            return Err(bad(format!("the chances of the scenarios for {months} months add up to {}%, more than 100%", percent(sum(&|_| true)))));
+        }
+        for (i, e) in events.iter().enumerate() {
+            for (set, most) in [(Set::Yes, i32::from(e.chance)), (Set::No, 10_000 - i32::from(e.chance))] {
+                let all = sum(&|s| s.conditions[i].set == set);
+                // Two points of rounding are fine.
+                if all > most + 200 {
+                    return Err(bad(format!("the scenarios where \"{}\" is {} add up to {}%, but its chance is {}%", e.text, if set == Set::Yes { "yes" } else { "no" }, percent(all), percent(most))));
+                }
+            }
+        }
+        made.sort_by_key(|s| std::cmp::Reverse(s.likelihood()));
+        out.append(&mut made);
+    }
+    Ok(out)
+}
+
+/// Keeps the scenarios with the outlook, and as simulations to look into and
+/// change. Those of the outlook before go, unless they were changed.
+fn keep_scenarios(v: &mut Vault, list: Vec<Simulation>) -> Result<()> {
+    let p = &mut v.positioning;
+    let o = p.outlook.as_mut().ok_or_else(|| Error::user("outlook.none"))?;
+    if list.is_empty() || list.len() > 10 || list.iter().any(|s| s.id.is_empty() || s.outlook.as_ref() != Some(&o.id)) {
+        return Err(bad("these are not scenarios of this outlook"));
+    }
+    list.iter().try_for_each(Simulation::check)?;
+    p.simulations.retain(|s| s.outlook.is_none());
+    let room = simulate::MOST.saturating_sub(p.simulations.len());
+    p.simulations.extend(list.iter().take(room).cloned());
+    if p.pick.as_ref().is_some_and(|k| !k.simulation.is_empty() && !p.simulations.iter().any(|s| s.id == k.simulation)) {
+        p.pick = None;
+    }
+    o.scenarios = list;
+    Ok(())
 }
 
 fn summaries(v: &Vault, a: &Value) -> Result<Value> {
@@ -1162,7 +1283,7 @@ fn as_simulation(o: &Outlook) -> Simulation {
         gap: simulate::GAP,
         joint: None,
         summary: None,
-        by: "claude".into(),
+        by: "claude".into(), outlook: None,
         bank_apart: true,
     }
 }
@@ -1181,14 +1302,11 @@ fn state(v: &Vault, env: &Env) -> Result<Value> {
             // Sold holdings leave shares that no longer fit; then only the text is shown.
             let long = simulate::run_for(v, &s, o.horizon_years * 12, pack.as_ref(), env.today).ok();
             let year = simulate::run_for(v, &s, 12, pack.as_ref(), env.today).ok();
-            let end = |r: &Option<Value>, side: &str, q: &str| r.as_ref().and_then(|r| r[side].as_array()?.last()?[q].as_f64());
-            // Within 0.1% counts as no better, so noise never looks like advice.
-            let better = |q: &str| matches!((end(&long, "bands", q), end(&long, "unchanged", q)), (Some(a), Some(b)) if a > b * 1.001);
             let age = (env.today - o.made).num_days();
             let mut out = json!(o);
             out["age_days"] = json!(age);
             out["stale"] = json!(age > STALE_DAYS || o.basis != positioning::basis(v));
-            out["hold_everything"] = json!(long.is_some() && !better("p50") && !better("p10"));
+            out["hold_everything"] = json!(long.as_ref().is_some_and(no_better));
             out["long"] = json!(long);
             out["year"] = json!(year);
             Ok(out)
@@ -1284,7 +1402,7 @@ fn by_prices(v: &Vault, e: &Entry) -> Option<Value> {
 
 /// Everything the page does, by name, so the app, tests and other front ends
 /// share one door. Returns JSON; the vault changes only for names in `WRITES`.
-pub const WRITES: [&str; 12] = ["set_monthly", "agree", "keep", "talk", "save_simulation", "remove_simulation", "summaries", "log_settings", "accept_instruction", "use_instructions", "set_cost", "forget"];
+pub const WRITES: [&str; 13] = ["keep_scenarios", "set_monthly", "agree", "keep", "talk", "save_simulation", "remove_simulation", "summaries", "log_settings", "accept_instruction", "use_instructions", "set_cost", "forget"];
 
 pub fn call(v: &mut Vault, name: &str, args: &Value, env: &Env) -> Result<Value> {
     let which = || args.get("kind").and_then(Value::as_str).unwrap_or("");
@@ -1301,6 +1419,10 @@ pub fn call(v: &mut Vault, name: &str, args: &Value, env: &Env) -> Result<Value>
         "receive" => receive(v, which(), inner, args.get("answer").and_then(Value::as_str).unwrap_or(""), env),
         "keep" => {
             keep(v, parsed(args, "outlook")?, args.get("costs").cloned().map(serde_json::from_value).transpose()?.unwrap_or_default())?;
+            Ok(Value::Null)
+        }
+        "keep_scenarios" => {
+            keep_scenarios(v, parsed(args, "scenarios")?)?;
             Ok(Value::Null)
         }
         "forget" => {
@@ -1475,7 +1597,7 @@ mod tests {
         }
         banned.extend(positioning::counted(&v).iter().map(|h| format!("{:.2}", h.value)));
         banned.retain(|b| b.len() > 3);
-        for kind in ["read", "advise", "simulate", "summarise", "ask", "look_up", "settle", "improve"] {
+        for kind in ["read", "advise", "scenarios", "simulate", "summarise", "ask", "look_up", "settle", "improve"] {
             let r = request(&v, kind, &args, &env()).unwrap();
             assert_eq!(r.web, ["read", "look_up", "settle"].contains(&kind), "{kind}");
             let all = r.system.clone() + &r.prompt;
@@ -1686,6 +1808,55 @@ mod tests {
         assert!(call(&mut v, "accept_instruction", &json!({ "text": "y".repeat(1100) }), &env()).is_err(), "up to 2000 characters for all additions");
         call(&mut v, "use_instructions", &json!({ "number": 0 }), &env()).unwrap();
         assert_eq!(request(&v, "advise", &args, &env()).unwrap().prompt, before.prompt);
+    }
+
+    #[test]
+    fn scenarios_rule_each_other_out_and_the_next_ones_replace_them() {
+        let mut v = vault();
+        let o = advised(&v, &answer(&v, 5)).unwrap();
+        call(&mut v, "keep", &json!({ "outlook": o }), &env()).unwrap();
+        let event = |date: &str| json!({ "text": "Rates up", "date": date, "chance": 60, "shift_yes": [0, 0, 1, 0.5, 0, 0], "shift_no": [0, 0, -0.6, 0, 0, 0] });
+        let scenario = |name: &str, set: [&str; 2], chance: i32| json!({ "name": name, "set": set, "chance": chance, "summary": "What happens." });
+        let of = |months: u32, date: &str| {
+            let mut second = event(date);
+            (second["text"], second["chance"]) = (json!("Profits fall"), json!(30));
+            json!({ "months": months, "events": [event("2027-02-04"), second],
+            "scenarios": [scenario("Both", ["yes", "yes"], 20), scenario("Only rates", ["yes", "no"], 40), scenario("Calm", ["no", "no"], 30)] })
+        };
+        let ok = json!({ "periods": [of(12, "2027-06-01"), of(120, "2033-01-01")] });
+        let get = |v: &Vault, a: &Value| receive(v, "scenarios", &json!({}), &a.to_string(), &env());
+        let got: Vec<Simulation> = serde_json::from_value(get(&v, &ok).unwrap()).unwrap();
+        assert_eq!(got.iter().map(|s| (s.months, s.likelihood().unwrap())).collect::<Vec<_>>(), [(12, 4000), (12, 3000), (12, 2000), (120, 4000), (120, 3000), (120, 2000)], "the most likely first");
+        // A bad course ends lower than a calm one.
+        let end = |s: &Simulation| simulate::run(&v, s, None, today()).unwrap()["unchanged"].as_array().unwrap().last().unwrap()["p50"].as_f64().unwrap();
+        assert!(end(&got[2]) < end(&got[1]));
+
+        for (path, value, why) in [
+            ("/periods/0/scenarios/2/chance", json!(45), "add up to"),
+            ("/periods/0/scenarios/2/set", json!(["either", "no"]), "both come true"),
+            ("/periods/0/scenarios/2/set", json!(["no"]), "for each event"),
+            ("/periods/0/events/0/date", json!("2028-02-04"), "not within"),
+            ("/periods/0/events/0/chance", json!(50), "but its chance is 50%"),
+            ("/periods/1/months", json!(36), "120 months is missing"),
+        ] {
+            let mut a = ok.clone();
+            *a.pointer_mut(path).unwrap() = value;
+            let e = get(&v, &a).unwrap_err().to_string();
+            assert!(e.contains(why), "{path}: {e}");
+        }
+
+        call(&mut v, "keep_scenarios", &json!({ "scenarios": got }), &env()).unwrap();
+        assert_eq!((v.positioning.simulations.len(), v.positioning.outlook.as_ref().unwrap().scenarios.len()), (6, 6));
+        // Changing one makes it the person's own; saving it as it is does not.
+        let mut mine = got[0].clone();
+        simulate::save(&mut v, mine.clone(), "x").unwrap();
+        assert!(v.positioning.simulations[0].outlook.is_some());
+        mine.commission = Decimal::ONE;
+        simulate::save(&mut v, mine, "x").unwrap();
+        let again: Vec<Simulation> = got.iter().map(|s| Simulation { id: format!("{}b", s.id), ..s.clone() }).collect();
+        call(&mut v, "keep_scenarios", &json!({ "scenarios": again }), &env()).unwrap();
+        assert_eq!(v.positioning.simulations.len(), 7);
+        assert_eq!(v.positioning.simulations[0].id, got[0].id);
     }
 
     #[test]

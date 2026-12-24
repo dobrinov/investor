@@ -155,11 +155,11 @@ pub fn tools(writes: bool) -> Value {
                 "limit": { "type": "integer", "description": "Default 30" }
             }), &[]) }),
         json!({ "name": "investments", "description": "The person's investment plans (the app's Plan an investment screen): each with its name, why, whether it is done, and its trades in order, each ticked off once placed (with the journal entry that records it), plus the latest known price of each symbol.", "input_schema": schema(json!({}), &[]) }),
-        json!({ "name": "outlook", "description": "The latest outlook Claude made on the Positioning screen: its verdict, a suggestion with reasons and chances for each holding, dates to watch, predictions for the next 12 months, warnings and ideas, and whether it is out of date. Read only; it is made in the app.", "input_schema": schema(json!({}), &[]) }),
+        json!({ "name": "outlook", "description": "The latest outlook Claude made on the Positioning screen: its verdict, a suggestion with reasons and chances for each holding, dates to watch, predictions for the next 12 months, scenarios for the next 12 months and the whole period with what happens in each and how likely it is (`joint`, hundredths of a percent), warnings and ideas, and whether it is out of date. Read only; it is made in the app.", "input_schema": schema(json!({}), &[]) }),
         json!({ "name": "simulate", "description": "Works out what a different mix could do against leaving it alone, with costs and tax: poor (1 in 10), middle and good results over time in today's prices. Saves nothing. An estimate from long-run assumptions, not a forecast.", "input_schema": schema(json!({
             "shares": { "type": "object", "description": "symbol to share of the total in percent, adding up to 100; the empty symbol is cash at brokers (money in bank accounts is left out)", "additionalProperties": { "type": "number" } },
             "kinds": { "type": "object", "description": "what each symbol not held counts as (see positioning)", "additionalProperties": { "type": "string" } },
-            "months": { "type": "integer", "enum": [6, 12, 36, 120], "description": "Default 12" },
+            "months": { "type": "integer", "enum": [6, 12, 36, 120, 240], "description": "Default 12" },
             "parts": { "type": "integer", "description": "monthly purchases, 1 to 24; default 1" },
             "commission": { "type": "string", "description": "per trade, in the base currency; default 2" },
             "gap": { "type": "number", "description": "lost to the price gap, percent of each trade; default 0.1" }
@@ -287,6 +287,7 @@ pub fn call(v: &mut Vault, name: &str, args: &Value, env: &Env) -> Result<Value>
                 gap: args.get("gap").and_then(percent).unwrap_or(simulate::GAP),
                 joint: None,
                 summary: None,
+                outlook: None,
                 by: "claude".into(),
             };
             simulate::run(v, &s, (env.pack)(&v.settings.tax_residency, env.today.year()).as_ref(), env.today)

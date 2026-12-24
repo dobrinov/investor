@@ -7,15 +7,16 @@
   import { date, money, whole } from '../../lib/format'
   import { t } from '../../lib/i18n.svelte'
   import { savePlan } from '../../lib/investments'
-  import { inMonths, kindName, nameOf, pct, period, record, type Outlook, type OutlookState, type Suggestion, type View } from '../../lib/outlook.svelte'
+  import { inMonths, kindName, nameOf, pct, period, record, type Outlook, type OutlookState, type Simulation, type Suggestion, type View } from '../../lib/outlook.svelte'
   import { app } from '../../lib/state.svelte'
   import ExternalLink from '../ExternalLink.svelte'
   import Ahead from './Ahead.svelte'
   import Ask from './Ask.svelte'
   import NextPurchase from './NextPurchase.svelte'
+  import Scenarios from './Scenarios.svelte'
   import Steps from './Steps.svelte'
 
-  let { state: s, outlook: o, onsimulate }: { state: OutlookState; outlook: Outlook; onsimulate: () => void } = $props()
+  let { state: s, outlook: o, onsimulate, onopen }: { state: OutlookState; outlook: Outlook; onsimulate: () => void; onopen: (x: Simulation) => void } = $props()
   const base = $derived(app.snapshot?.settings.base_currency ?? 'EUR')
   // The first real change is what people ask about first.
   let chosen = $state<string | null>(null)
@@ -94,6 +95,7 @@
 </section>
 
 <Ahead state={s} outlook={o} bind:long={full} />
+<Scenarios outlook={o} long={full} {onopen} />
 <NextPurchase state={s} outlook={o} />
 
 <section class="card" aria-labelledby="bal-title">

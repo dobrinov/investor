@@ -135,6 +135,8 @@ export interface Outlook {
   drivers?: Driver[]
   changes?: { direction: 'better' | 'worse' | 'same'; text: string }[]
   since?: string
+  /** Ways each period could go that rule each other out, most likely first. */
+  scenarios?: Simulation[]
   talks: Talk[]
   stale: boolean
   hold_everything: boolean
@@ -163,6 +165,8 @@ export interface Simulation {
   summary?: { text: string; basis: string; made: string }
   summary_stale?: boolean
   by: 'claude' | 'hand'
+  /** The outlook this is an unchanged scenario of. */
+  outlook?: string
 }
 export interface LogSettings {
   on: boolean
@@ -255,7 +259,7 @@ export function simulate(s: Simulation): Result {
     cacheFor = app.snapshot
     cache = new Map()
   }
-  const { id: _, name: _name, summary: _summary, summary_stale: _stale, by: _by, ...inputs } = s
+  const { id: _, name: _name, summary: _summary, summary_stale: _stale, by: _by, outlook: _outlook, ...inputs } = s
   const key = JSON.stringify(inputs)
   const known = cache.get(key)
   if (known) return known
@@ -272,7 +276,7 @@ export function clean(s: Simulation): Simulation {
 
 // --- Asking -------------------------------------------------------------------
 
-type Kind = 'read' | 'advise' | 'simulate' | 'summarise' | 'ask' | 'look_up' | 'settle' | 'improve'
+type Kind = 'read' | 'advise' | 'scenarios' | 'simulate' | 'summarise' | 'ask' | 'look_up' | 'settle' | 'improve'
 
 export class Stopped extends Error {}
 
@@ -340,18 +344,52 @@ export class Asking {
   }
 }
 
+/** What an outlook being made is doing now. */
+export const stepName = (step: Kind | null) => (step === 'read' ? 'ol.step1' : step === 'scenarios' ? 'ol.step3' : 'ol.step2')
+
 /** The outlook itself: kept here so leaving the screen does not stop it. */
 export const outlookAsking = new Asking()
 
-export async function askForOutlook(horizon_years: number): Promise<boolean> {
-  const done = await outlookAsking.run(async (one) => {
+/** Why there are no new scenarios; the outlook itself is kept. */
+export const scenarioState = $state({ error: '' })
+
+type One = <R>(kind: Kind, args: unknown) => Promise<R>
+async function buildScenarios(one: One): Promise<void> {
+  scenarioState.error = ''
+  const scenarios = await one<Simulation[]>('scenarios', {})
+  await app.outlookWrite('keep_scenarios', { scenarios })
+  for (const x of scenarios) await record('simulation', { id: x.id })
+}
+
+/** Scenarios for the outlook there is. */
+export async function askForScenarios(): Promise<void> {
+  await outlookAsking.run(async (one) => {
+    try {
+      await buildScenarios(one)
+    } catch (e) {
+      if (e instanceof Stopped) throw e
+      scenarioState.error = e instanceof Error ? e.message : String(e)
+    }
+  })
+}
+
+/** `onkept` runs once the outlook is there; its scenarios follow, and if
+ * they fail or are stopped the outlook stays. */
+export async function askForOutlook(horizon_years: number, onkept: () => void): Promise<void> {
+  scenarioState.error = ''
+  await outlookAsking.run(async (one) => {
     const findings = await one<{ costs: unknown }>('read', {})
     const outlook = await one<Outlook>('advise', { horizon_years, findings })
     await app.outlookWrite('keep', { outlook, costs: findings.costs })
     await record('outlook')
-    return true
+    onkept()
+    try {
+      await buildScenarios(one)
+    } catch (e) {
+      if (e instanceof Stopped) throw e
+      scenarioState.error = e instanceof Error ? e.message : String(e)
+    }
   })
-  return done === true
 }
 
 // --- The prediction log ---------------------------------------------------------
